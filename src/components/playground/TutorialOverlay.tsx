@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { TUTORIALS } from "@/constants/tutorials";
 import { useArchitectureStore } from "@/stores/architecture-store";
+import { settingsLocked, useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
 
 export function TutorialOverlay() {
@@ -15,11 +16,21 @@ export function TutorialOverlay() {
 	const toggleOverfittingMode = useUIStore((s) => s.toggleOverfittingMode);
 	const applyPreset = useArchitectureStore((s) => s.applyPreset);
 
+	const locked = useTrainingStore(settingsLocked);
+	const [done, setDone] = useState(""); // the step whose changes were made last
+
 	const tutorial = TUTORIALS.find((t) => t.id === activeTutorialId);
+	const step = tutorial?.steps[tutorialStep];
+	const here = step ? `${activeTutorialId}/${tutorialStep}` : "";
+	// A step that changes settings waits while a run has them locked.
+	const waits =
+		locked &&
+		here !== done &&
+		Boolean(step?.presetId || step?.enableOverfitting);
 
 	useEffect(() => {
-		if (!tutorial) return;
-		const step = tutorial.steps[tutorialStep];
+		if (waits || here === done) return;
+		setDone(here);
 		if (!step) return;
 
 		if (step.presetId) {
@@ -34,12 +45,9 @@ export function TutorialOverlay() {
 			toggleOverfittingMode();
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [activeTutorialId, tutorialStep]);
+	}, [here, waits]);
 
-	if (!tutorial) return null;
-
-	const step = tutorial.steps[tutorialStep];
-	if (!step) return null;
+	if (!tutorial || !step) return null;
 
 	const isLast = tutorialStep === tutorial.steps.length - 1;
 
@@ -74,9 +82,13 @@ export function TutorialOverlay() {
 			</div>
 			<div className="px-4 py-3">
 				<p className="text-xs font-semibold text-slate-200 mb-1">
-					{step.title}
+					{waits ? "Waiting for your run" : step.title}
 				</p>
-				<p className="text-xs text-slate-400 leading-relaxed">{step.body}</p>
+				<p className="text-xs text-slate-400 leading-relaxed">
+					{waits
+						? "The next step changes the network or the settings. It starts when your run ends, or when you press Reset."
+						: step.body}
+				</p>
 			</div>
 			<div className="flex items-center justify-between px-4 py-3 border-t border-slate-800">
 				<button
@@ -103,7 +115,8 @@ export function TutorialOverlay() {
 						if (isLast) setActiveTutorial(null);
 						else setTutorialStep(tutorialStep + 1);
 					}}
-					className="text-xs text-blue-400 hover:text-blue-300 font-medium transition-colors"
+					disabled={waits}
+					className="text-xs text-blue-400 hover:text-blue-300 disabled:opacity-30 disabled:cursor-not-allowed font-medium transition-colors"
 				>
 					{isLast ? "Finish" : "Next"}
 				</button>

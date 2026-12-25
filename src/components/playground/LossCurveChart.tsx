@@ -6,7 +6,7 @@ import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
 import type { MetricsHistoryPoint } from "@/types";
 
-const MARGIN = { top: 20, right: 50, bottom: 36, left: 44 };
+const MARGIN = { top: 34, right: 50, bottom: 36, left: 44 };
 
 function renderChart(
 	container: HTMLDivElement,
@@ -245,7 +245,7 @@ function renderChart(
 		}
 	}
 
-	// Legend
+	// Legend, above the plot so that no line runs through it
 	type LegendItem = { label: string; stroke: string; dash: string };
 	const legend: LegendItem[] = [
 		{
@@ -269,14 +269,17 @@ function renderChart(
 		.data([null])
 		.join("g")
 		.attr("class", "legend")
-		.attr("transform", `translate(${innerW - 72}, ${innerH * 0.4})`);
+		.attr("transform", "translate(0, -24)");
 
 	const legendItems = legendG
 		.selectAll<SVGGElement, LegendItem>("g.legend-item")
 		.data(legend)
 		.join("g")
 		.attr("class", "legend-item")
-		.attr("transform", (_, i) => `translate(0, ${i * 14})`);
+		.attr(
+			"transform",
+			(_, i) => `translate(${(i % 3) * 76}, ${Math.floor(i / 3) * 12})`,
+		);
 
 	legendItems
 		.selectAll<SVGLineElement, LegendItem>("line")
@@ -362,12 +365,12 @@ function renderChart(
 			crosshair.attr("x1", cx).attr("x2", cx).style("display", null);
 
 			const lines2 = [
-				`E${pt.epoch}`,
-				`TL ${pt.trainLoss.toFixed(3)}`,
-				`VL ${pt.valLoss.toFixed(3)}`,
-				...(hasPenalty ? [`P  ${(pt.penalty ?? 0).toFixed(3)}`] : []),
-				`TA ${(pt.trainAccuracy * 100).toFixed(1)}%`,
-				`VA ${(pt.valAccuracy * 100).toFixed(1)}%`,
+				`Epoch ${pt.epoch}`,
+				`${legend[0].label} ${pt.trainLoss.toFixed(3)}`,
+				`${legend[1].label} ${pt.valLoss.toFixed(3)}`,
+				...(hasPenalty ? [`Penalty ${(pt.penalty ?? 0).toFixed(3)}`] : []),
+				`Train acc ${(pt.trainAccuracy * 100).toFixed(1)}%`,
+				`Val acc ${(pt.valAccuracy * 100).toFixed(1)}%`,
 			];
 
 			const textEl = tooltipText.node();

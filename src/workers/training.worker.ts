@@ -3,7 +3,11 @@ import "@tensorflow/tfjs-backend-webgpu";
 import * as tf from "@tensorflow/tfjs";
 import * as Comlink from "comlink";
 import { buildActivationModel } from "@/lib/activation-extractor";
-import { initTFBackend, onGraphicsLost } from "@/lib/backend-selector";
+import {
+	checkGraphics,
+	initTFBackend,
+	onGraphicsLost,
+} from "@/lib/backend-selector";
 import { loadDataset } from "@/lib/dataset-loader";
 import { makeRng, mixSeed } from "@/lib/drawn-digits";
 import { compileModel, penaltyTracker } from "@/lib/model-compiler";
@@ -26,8 +30,9 @@ interface TrainingWorkerAPI {
 		datasetId: DatasetId,
 		snapshotEveryNBatches: number,
 		onUpdate: (update: TrainingUpdate) => void,
-		onComplete: (finalMetrics: FinalMetrics) => void,
-		onError: (message: string) => void,
+		// Both are waited for, so the page has the news before `start` resolves.
+		onComplete: (finalMetrics: FinalMetrics) => void | Promise<void>,
+		onError: (message: string) => void | Promise<void>,
 		onLoadProgress: (progress: number) => void,
 	): Promise<void>;
 	pause(): void;
@@ -327,6 +332,7 @@ const worker: TrainingWorkerAPI = {
 									? accuracyPercent(model!, realSet, inputShape)
 									: null,
 							};
+							await checkGraphics();
 							onUpdate(update);
 
 							finalMetrics = {
@@ -345,26 +351,29 @@ const worker: TrainingWorkerAPI = {
 				if (cancelled()) return;
 			}
 
+			// Run final evaluation on test set
+			const evalResult = model.evaluate(xsTestRaw, ysTestCached) as tf.Scalar[];
+			tensors.push(...evalResult);
+			finalMetrics.testLoss = evalResult[0].dataSync()[0] ?? 0;
+			finalMetrics.testAccuracy = evalResult[1].dataSync()[0] ?? 0;
+			const weights = extractWeights(model);
+			await checkGraphics();
+			if (cancelled()) return;
+
 			// Preserve plain arrays for post-training inspection; release TF tensors below.
 			state.testImages = testImages;
 			state.testLabels = testLabels;
 			state.inputShape = [...inputShape];
 			state.networkConfig = networkConfig;
 			state.trainingConfig = trainingConfig;
-			state.weightSnapshots = extractWeights(model);
+			state.weightSnapshots = weights;
 			state.scored = scored;
 
-			// Run final evaluation on test set
-			const evalResult = model.evaluate(xsTestRaw, ysTestCached) as tf.Scalar[];
-			tensors.push(...evalResult);
-			finalMetrics.testLoss = evalResult[0].dataSync()[0] ?? 0;
-			finalMetrics.testAccuracy = evalResult[1].dataSync()[0] ?? 0;
-
 			// Tensor data for post-training inspection is kept as plain arrays.
-			onComplete(finalMetrics);
+			await onComplete(finalMetrics);
 		} catch (err) {
 			const message = err instanceof Error ? err.message : String(err);
-			onError(message);
+			await onError(message);
 		} finally {
 			for (const tensor of tensors) tensor.dispose();
 			disposeModel(model);
@@ -453,11 +462,10 @@ const worker: TrainingWorkerAPI = {
 		const model = state.scored ? rebuildModel() : null;
 		if (!model || !state.inputShape) return null;
 		try {
-			return accuracyPercent(
-				model,
-				scoringSet("sealed", SEALED_PACK),
-				state.inputShape,
-			);
+			const sealed = scoringSet("sealed", SEALED_PACK);
+			const score = accuracyPercent(model, sealed, state.inputShape);
+			await checkGraphics();
+			return score;
 		} finally {
 			disposeModel(model);
 		}
