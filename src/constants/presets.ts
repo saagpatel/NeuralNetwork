@@ -4,13 +4,14 @@ export const PRESETS: NetworkPreset[] = [
 	{
 		id: "simple-dense",
 		name: "Simple Dense",
-		description: "A minimal 2-layer network. Good starting point for MNIST.",
+		description:
+			"A minimal 2-layer network. Good starting point for drawn digits.",
 		layers: [
 			{ type: "flatten" },
 			{ type: "dense", units: 128, activation: "relu" },
 			{ type: "dense", units: 10, activation: "softmax" },
 		],
-		recommendedDataset: "mnist",
+		recommendedDataset: "drawn",
 	},
 	{
 		id: "deep-dense",
@@ -23,7 +24,7 @@ export const PRESETS: NetworkPreset[] = [
 			{ type: "dense", units: 64, activation: "relu" },
 			{ type: "dense", units: 10, activation: "softmax" },
 		],
-		recommendedDataset: "mnist",
+		recommendedDataset: "drawn",
 	},
 	{
 		id: "wide-dense",
@@ -36,14 +37,14 @@ export const PRESETS: NetworkPreset[] = [
 			{ type: "dense", units: 256, activation: "relu" },
 			{ type: "dense", units: 10, activation: "softmax" },
 		],
-		recommendedDataset: "mnist",
+		recommendedDataset: "drawn",
 	},
 	{
 		id: "simple-cnn",
 		name: "Simple CNN",
-		description: "Conv + Pool + Dense for MNIST",
+		description: "Conv + Pool + Dense for 28 by 28 digits",
 		inputShape: [28, 28, 1],
-		recommendedDataset: "mnist",
+		recommendedDataset: "drawn",
 		layers: [
 			{
 				type: "conv2d",
@@ -64,7 +65,7 @@ export const PRESETS: NetworkPreset[] = [
 		name: "LeNet-5",
 		description: "Classic CNN architecture",
 		inputShape: [28, 28, 1],
-		recommendedDataset: "mnist",
+		recommendedDataset: "drawn",
 		layers: [
 			{
 				type: "conv2d",

@@ -10,6 +10,7 @@ import type { RightPanelTab } from "@/stores/ui-store";
 import { useUIStore } from "@/stores/ui-store";
 import { terminateTrainingWorker } from "@/workers/training.api";
 import { DatasetSelector } from "./DatasetSelector";
+import { DrawnSettings } from "./DrawnSettings";
 import { HyperparamPanel } from "./HyperparamPanel";
 import { LossCurveChart } from "./LossCurveChart";
 import { NetworkArchitect } from "./NetworkArchitect";
@@ -292,6 +293,12 @@ export function PlaygroundShell() {
 				>
 					<div className="flex flex-col gap-0 min-w-[288px]">
 						<DatasetSelector />
+						{datasetId === "drawn" && (
+							<>
+								<div className="border-t border-slate-800" />
+								<DrawnSettings />
+							</>
+						)}
 						<div className="border-t border-slate-800" />
 						<NetworkArchitect />
 						<div className="border-t border-slate-800" />

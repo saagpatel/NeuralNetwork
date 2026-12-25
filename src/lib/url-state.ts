@@ -1,5 +1,6 @@
 import LZString from "lz-string";
 import { DATASETS } from "@/constants/datasets";
+import { DEFAULT_TRAINING_CONFIG } from "@/constants/defaults";
 import { MAX_NETWORK_LAYERS } from "@/constants/network";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
@@ -34,7 +35,19 @@ const SHAREABLE_KEYS = [
 	"trainingConfig",
 ] as const;
 
-const DATASET_IDS: readonly DatasetId[] = ["mnist", "fashion-mnist", "cifar10"];
+const DATASET_IDS: readonly DatasetId[] = [
+	"drawn",
+	"mnist",
+	"fashion-mnist",
+	"cifar10",
+];
+
+// Optional training keys. Links made before they existed simply lack them.
+const DRAW_KEYS = [
+	["wobble", 0, 1],
+	["slant", -0.5, 0.5],
+	["thickness", 0.6, 1.6],
+] as const;
 
 const ACTIVATIONS: readonly ActivationFn[] = [
 	"relu",
@@ -204,6 +217,8 @@ function parseTrainingConfig(
 	const allowed = new Set<string>([
 		...TRAINING_REQUIRED_KEYS,
 		"maxTrainSamples",
+		"seed",
+		...DRAW_KEYS.map(([key]) => key),
 	]);
 	if (!TRAINING_REQUIRED_KEYS.every((key) => keys.includes(key))) return null;
 	if (!keys.every((key) => allowed.has(key))) return null;
@@ -235,6 +250,18 @@ function parseTrainingConfig(
 			return null;
 		}
 		config.maxTrainSamples = raw.maxTrainSamples;
+	}
+
+	if (keys.includes("seed")) {
+		if (!isIntegerInRange(raw.seed, 0, 2 ** 31 - 1)) return null;
+		config.seed = raw.seed;
+	} else if (datasetId === "drawn") {
+		config.seed = DEFAULT_TRAINING_CONFIG.seed;
+	}
+	for (const [key, min, max] of DRAW_KEYS) {
+		if (!keys.includes(key)) continue;
+		if (!isFiniteInRange(raw[key], min, max)) return null;
+		config[key] = raw[key];
 	}
 
 	return config;
@@ -330,6 +357,10 @@ function canonicalizeShareableState(state: ShareableState): ShareableState {
 	};
 	if (state.trainingConfig.maxTrainSamples !== undefined) {
 		trainingConfig.maxTrainSamples = state.trainingConfig.maxTrainSamples;
+	}
+	for (const key of ["seed", "wobble", "slant", "thickness"] as const) {
+		const value = state.trainingConfig[key];
+		if (value !== undefined) trainingConfig[key] = value;
 	}
 	return {
 		layers: state.layers.map(canonicalizeLayer),

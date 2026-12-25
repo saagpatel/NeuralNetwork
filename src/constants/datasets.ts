@@ -7,6 +7,18 @@ const DEFAULT_BASE_URL =
 	"https://storage.googleapis.com/tfjs-tutorials";
 
 export const DATASETS: Record<string, DatasetMeta> = {
+	drawn: {
+		id: "drawn",
+		name: "Drawn here",
+		description: "Digits drawn in your browser. Nothing to download.",
+		inputShape: [28, 28, 1],
+		numClasses: 10,
+		trainSize: 6000,
+		testSize: 1000,
+		downloadSizeMB: 0,
+		classLabels: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
+		baseUrl: "",
+	},
 	mnist: {
 		id: "mnist",
 		name: "MNIST",
