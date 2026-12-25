@@ -74,7 +74,7 @@ export const useArchitectureStore = create<ArchitectureStore>()(
 					false,
 					"applyPreset",
 				);
-				useTrainingStore.getState().setDatasetId(preset.recommendedDataset);
+				useTrainingStore.getState().setDataset(preset.recommendedDataset);
 			},
 
 			setInputShape(shape) {

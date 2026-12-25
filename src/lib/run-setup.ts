@@ -1,3 +1,4 @@
+import { DEFAULT_TRAINING_CONFIG } from "@/constants/defaults";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import type { DatasetId, LayerConfig, TrainingConfig } from "@/types";
@@ -17,10 +18,13 @@ type Choices = Omit<RunSetup, "config"> & {
 };
 
 export function setupOf(choices: Choices): RunSetup {
-	const { layers, inputShape, datasetId, trainingConfig } = choices;
-	const config = choices.overfittingMode
-		? { ...trainingConfig, maxTrainSamples: 500, epochs: 50 }
-		: trainingConfig;
+	const { layers, inputShape, datasetId } = choices;
+	const config = { ...choices.trainingConfig };
+	// Without a seed every run starts from other weights. The page shows the
+	// default then, so a run on drawn digits uses it, wherever the settings came from.
+	if (datasetId === "drawn") config.seed ??= DEFAULT_TRAINING_CONFIG.seed;
+	if (choices.overfittingMode)
+		Object.assign(config, { maxTrainSamples: 500, epochs: 50 });
 	return { layers, inputShape, datasetId, config };
 }
 

@@ -141,6 +141,20 @@ describe("the three-way comparison", () => {
 		expect(open().length).toBeGreaterThan(10);
 	});
 
+	it("starts all three the same when the settings lack a seed", async () => {
+		// However they got there: the page shows seed 1, so seed 1 it is.
+		const { seed: _seed, ...config } = store().trainingConfig;
+		act(() => useTrainingStore.setState({ trainingConfig: config }));
+		await press(COMPARE);
+		for (const n of [0, 1, 2]) {
+			await endRun(n);
+			await score(n);
+		}
+		await press("Train");
+		const seeds = api.start.mock.calls.map((call) => call[1].seed);
+		expect(seeds).toEqual([1, 1, 1, 1]);
+	});
+
 	it("stops at Reset, and at a Train pressed while a run is scored", async () => {
 		await press(COMPARE);
 		await press("Reset");
