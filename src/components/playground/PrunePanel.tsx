@@ -69,7 +69,7 @@ export function PrunePanel() {
 	let readout = "Train on Drawn here to use the slider.";
 	if (!fits)
 		readout =
-			"You changed the network after the last run. Train to prune this one, or change it back to prune the old one.";
+			"You changed the network or dataset after the last run. Train to prune this one, or change it back to prune the old one.";
 	else if (ready && pruneError) readout = "Move the slider to try again.";
 	else if (ready && !pruned) readout = "Scoring the network…";
 	else if (ready && pruned)

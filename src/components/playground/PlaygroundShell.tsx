@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { TUTORIALS } from "@/constants/tutorials";
 import { useResultsFit } from "@/lib/run-setup";
+import { readStored } from "@/lib/storage";
 import { encodeState, setHashParam } from "@/lib/url-state";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
@@ -87,7 +88,7 @@ export function PlaygroundShell() {
 
 	// Hydrate dark mode preference from localStorage on mount
 	useEffect(() => {
-		const saved = localStorage.getItem("darkMode");
+		const saved = readStored("darkMode");
 		if (saved === null) return;
 		const shouldBeDark = saved === "true";
 		if (useUIStore.getState().darkMode !== shouldBeDark) {
@@ -345,8 +346,8 @@ export function PlaygroundShell() {
 						<div className="flex-1 overflow-hidden">
 							{!fits && rightPanelTab !== "prune" && (
 								<p role="status" className="p-3 text-xs text-amber-300">
-									You changed the network after the last run. Train to get
-									results for this one, or change it back to see the old ones.
+									You changed the network or dataset after the last run. Train
+									to get new results, or change it back to see the old ones.
 								</p>
 							)}
 							{fits && rightPanelTab === "loss" && <LossCurveChart />}

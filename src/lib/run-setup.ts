@@ -41,6 +41,11 @@ export function useResultsFit(): boolean {
 	const layers = useArchitectureStore((s) => s.layers);
 	const inputShape = useArchitectureStore((s) => s.inputShape);
 	const datasetId = useTrainingStore((s) => s.datasetId);
-	const ran = useTrainingStore((s) => s.runNetwork);
+	// The network of the last run, once that run has something to show.
+	const ran = useTrainingStore((s) =>
+		s.status === "complete" || s.metricsHistory.length + s.latestWeights.length
+			? s.runNetwork
+			: null,
+	);
 	return ran === null || ran === networkKey({ layers, inputShape, datasetId });
 }
