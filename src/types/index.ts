@@ -75,6 +75,11 @@ export interface TrainingConfig {
 	regularization: RegularizationType;
 	regularizationRate: number;
 	maxTrainSamples?: number; // overfitting demo: limits training set size
+	// Drawn digits and repeatable runs. Absent in older share links.
+	seed?: number;
+	wobble?: number;
+	slant?: number;
+	thickness?: number;
 }
 
 export interface WeightSnapshot {
@@ -115,7 +120,7 @@ export interface LayerActivation {
 
 // === Datasets ===
 
-export type DatasetId = "mnist" | "fashion-mnist" | "cifar10";
+export type DatasetId = "drawn" | "mnist" | "fashion-mnist" | "cifar10";
 
 export interface DatasetMeta {
 	id: DatasetId;

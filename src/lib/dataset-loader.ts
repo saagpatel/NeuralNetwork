@@ -1,6 +1,7 @@
 import { get, set } from "idb-keyval";
 import { getDatasetMeta } from "@/constants/datasets";
-import type { DatasetId, DatasetMeta } from "@/types";
+import type { DatasetId, DatasetMeta, TrainingConfig } from "@/types";
+import { buildDrawnDataset } from "./drawn-dataset";
 
 export interface DatasetTensors {
 	trainImages: Float32Array; // [trainSize × pixels]
@@ -206,8 +207,15 @@ export function parseCifar10Batches(
 export async function loadDataset(
 	id: DatasetId,
 	onProgress?: (stage: string, progress: number) => void,
+	config?: TrainingConfig,
 ): Promise<DatasetTensors> {
 	const meta = getDatasetMeta(id);
+
+	// Drawn digits are made here, so there is no request and no cache.
+	if (id === "drawn") {
+		onProgress?.("Drawing digits...", 1);
+		return buildDrawnDataset(config);
+	}
 
 	// Check IndexedDB cache
 	const cached = await getCachedDataset(idbKey(id));
@@ -387,6 +395,8 @@ function getDatasetUrls(meta: DatasetMeta): DatasetUrls {
 	const base = meta.baseUrl;
 
 	switch (meta.id) {
+		case "drawn":
+			throw new Error("Drawn digits are made in the browser and have no files");
 		case "mnist":
 			return {
 				trainImages: `${base}/mnist_train_images`,
