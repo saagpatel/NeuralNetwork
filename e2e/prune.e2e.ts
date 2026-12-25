@@ -27,6 +27,8 @@ test("pruning at 0 changes nothing, and one chart compares plain, L1 and L2", as
 	await expect(page.getByText("(not run)")).toHaveCount(0, {
 		timeout: 540_000,
 	});
-	const table = await page.locator("p.sr-only").innerText();
+	const table = await page
+		.getByText("Real score by share of connections removed")
+		.innerText();
 	for (const label of ["Plain", "L1", "L2"]) expect(table).toContain(label);
 });
