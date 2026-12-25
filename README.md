@@ -73,6 +73,12 @@ The app exports a static site and performs model training in the browser. Instal
 - Decide whether to implement or remove the regularization controls and URL fields.
 - Choose the CIFAR-10 hosting approach, edge-color semantics, and theme scope.
 
+## Digits
+
+The playground draws its own digits. `src/lib/drawn-digits.ts` writes each one from a few strokes with a seeded generator and paints it in plain code, so a seed gives the same bytes in every browser. `docs/drawn-digits-contact-sheet.png` shows 100 of them; regenerate it with `node scripts/contact-sheet.mjs`.
+
+Real handwriting is used only for scoring, never for training. It comes from the UCI Optical Recognition of Handwritten Digits data (E. Alpaydin and C. Kaynak, Bogazici University), released under CC BY 4.0: <https://archive.ics.uci.edu/dataset/80/optical+recognition+of+handwritten+digits>. The original 32 by 32 bitmaps are packed as bits in `src/lib/real-digits-visible.ts` (1,000 digits from the 30 training writers) and `src/lib/real-digits-sealed.ts` (1,797 digits from 13 other writers). `scripts/pack-real-digits.mjs` rebuilds both from the original archive.
+
 ## License
 
 MIT
