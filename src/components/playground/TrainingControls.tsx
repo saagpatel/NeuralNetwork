@@ -1,148 +1,34 @@
 "use client";
 
-import * as Comlink from "comlink";
-import { useRef } from "react";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { validateArchitecture } from "@/lib/architecture-validator";
+import { resetTraining, startTraining, togglePause } from "@/lib/run-training";
 import { useArchitectureStore } from "@/stores/architecture-store";
-import { useTrainingStore } from "@/stores/training-store";
+import { settingsLocked, useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
-import type { TrainingUpdate } from "@/types";
-import {
-	getTrainingWorker,
-	terminateTrainingWorker,
-} from "@/workers/training.api";
-
-interface FinalMetrics {
-	trainLoss: number;
-	trainAccuracy: number;
-	testLoss: number;
-	testAccuracy: number;
-}
 
 export function TrainingControls() {
 	const status = useTrainingStore((s) => s.status);
 	const currentEpoch = useTrainingStore((s) => s.currentEpoch);
 	const currentBatch = useTrainingStore((s) => s.currentBatch);
 	const totalBatches = useTrainingStore((s) => s.totalBatches);
+	const totalEpochs = useTrainingStore((s) => s.totalEpochs);
 	const trainingConfig = useTrainingStore((s) => s.trainingConfig);
 	const errorMessage = useTrainingStore((s) => s.errorMessage);
-	const datasetId = useTrainingStore((s) => s.datasetId);
 
-	const snapshotEveryNBatches = useUIStore((s) => s.snapshotEveryNBatches);
 	const overfittingMode = useUIStore((s) => s.overfittingMode);
 	const toggleOverfittingMode = useUIStore((s) => s.toggleOverfittingMode);
 
 	const layers = useArchitectureStore((s) => s.layers);
 	const inputShape = useArchitectureStore((s) => s.inputShape);
 
-	// Keep callbacks in stable refs so Comlink proxies don't get GC'd
-	const onUpdateRef = useRef<(update: TrainingUpdate) => void>(() => undefined);
-	const onCompleteRef = useRef<(metrics: FinalMetrics) => void>(
-		() => undefined,
-	);
-	const onErrorRef = useRef<(msg: string) => void>(() => undefined);
-	const onLoadProgressRef = useRef<(progress: number) => void>(() => undefined);
-
-	onUpdateRef.current = (update: TrainingUpdate) => {
-		const store = useTrainingStore.getState();
-		store.setStatus("training");
-		store.setProgress(update.epoch, update.batch, update.totalBatches);
-		if (update.weightSnapshots.length > 0) {
-			store.setWeights(update.weightSnapshots);
-		}
-		// Append metrics only on epoch-end (valLoss non-null)
-		if (update.valLoss !== null) {
-			store.appendMetrics({
-				epoch: update.epoch,
-				trainLoss: update.trainLoss,
-				trainAccuracy: update.trainAccuracy,
-				valLoss: update.valLoss,
-				valAccuracy: update.valAccuracy ?? 0,
-			});
-		}
-		if (update.confusionMatrix) {
-			store.setConfusionMatrix(update.confusionMatrix);
-		}
-	};
-
-	onCompleteRef.current = (metrics: FinalMetrics) => {
-		const store = useTrainingStore.getState();
-		store.setStatus("complete");
-		store.setTestMetrics({
-			loss: metrics.testLoss,
-			accuracy: metrics.testAccuracy,
-		});
-	};
-
-	onErrorRef.current = (msg: string) => {
-		useTrainingStore.getState().setError(msg);
-	};
-
-	onLoadProgressRef.current = (progress: number) => {
-		useTrainingStore.getState().setDatasetLoadProgress(progress);
-	};
-
-	async function handlePlayPause() {
-		if (status === "idle" || status === "complete" || status === "error") {
-			const errors = validateArchitecture(layers, inputShape);
-			if (errors.some((e) => e.severity === "error")) return;
-
-			const { api } = getTrainingWorker();
-			useTrainingStore.getState().setStatus("loading");
-
-			const config = overfittingMode
-				? { ...trainingConfig, maxTrainSamples: 500, epochs: 50 }
-				: trainingConfig;
-			useTrainingStore.getState().setTotalEpochs(config.epochs);
-
-			try {
-				await api.start(
-					{ layers, inputShape },
-					config,
-					datasetId,
-					snapshotEveryNBatches,
-					Comlink.proxy(async (u: TrainingUpdate) => {
-						onUpdateRef.current(u);
-					}),
-					Comlink.proxy(async (m: FinalMetrics) => {
-						onCompleteRef.current(m);
-					}),
-					Comlink.proxy(async (msg: string) => {
-						onErrorRef.current(msg);
-					}),
-					Comlink.proxy(async (p: number) => {
-						onLoadProgressRef.current(p);
-					}),
-				);
-			} catch (err) {
-				const msg = err instanceof Error ? err.message : String(err);
-				useTrainingStore.getState().setError(msg);
-			}
-		} else if (status === "training") {
-			const { api } = getTrainingWorker();
-			await api.pause();
-			useTrainingStore.getState().setStatus("paused");
-		} else if (status === "paused") {
-			const { api } = getTrainingWorker();
-			await api.resume();
-			useTrainingStore.getState().setStatus("training");
-		}
-	}
-
-	async function handleReset() {
-		if (status === "training" || status === "paused") {
-			const { api } = getTrainingWorker();
-			await api.stop();
-		}
-		terminateTrainingWorker();
-		useTrainingStore.getState().reset();
-	}
+	const locked = useTrainingStore(settingsLocked);
+	const isActive = status === "training" || status === "paused";
+	const handlePlayPause = isActive ? togglePause : startTraining;
 
 	const validationErrors = validateArchitecture(layers, inputShape);
 	const hasErrors = validationErrors.some((e) => e.severity === "error");
-	const isActive = status === "training" || status === "paused";
 
 	const batchProgress = totalBatches > 0 ? currentBatch / totalBatches : 0;
 
@@ -219,7 +105,7 @@ export function TrainingControls() {
 				variant="secondary"
 				size="md"
 				disabled={status === "idle"}
-				onClick={handleReset}
+				onClick={resetTraining}
 				title="Reset training"
 			>
 				Reset
@@ -232,7 +118,8 @@ export function TrainingControls() {
 				<span className="text-xs text-slate-400 whitespace-nowrap">
 					Epoch{" "}
 					<span className="font-mono text-slate-200">
-						{currentEpoch + 1}/{trainingConfig.epochs}
+						{currentEpoch + 1}/
+						{status === "idle" ? trainingConfig.epochs : totalEpochs}
 					</span>
 				</span>
 				<div className="w-24 h-1.5 bg-slate-800 rounded overflow-hidden">
@@ -253,15 +140,13 @@ export function TrainingControls() {
 				<button
 					type="button"
 					onClick={toggleOverfittingMode}
-					disabled={status === "training" || status === "loading"}
+					disabled={locked}
 					className={[
 						"px-2 py-1 rounded text-xs border transition-colors",
 						overfittingMode
 							? "border-orange-500 bg-orange-500/15 text-orange-300"
 							: "border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200",
-						status === "training" || status === "loading"
-							? "opacity-40 cursor-not-allowed"
-							: "",
+						locked ? "opacity-40 cursor-not-allowed" : "",
 					]
 						.filter(Boolean)
 						.join(" ")}

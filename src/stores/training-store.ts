@@ -21,6 +21,8 @@ type TrainingStatus =
 
 interface TrainingStore {
 	status: TrainingStatus;
+	runId: number; // goes up with each start and reset, so late news of an old run is dropped
+	runNetwork: string | null; // the network the results belong to, see networkKey
 	currentEpoch: number;
 	currentBatch: number;
 	totalBatches: number;
@@ -40,35 +42,46 @@ interface TrainingStore {
 	setWeights(snapshots: WeightSnapshot[]): void;
 	setConfusionMatrix(matrix: number[][]): void;
 	setTestMetrics(metrics: { loss: number; accuracy: number }): void;
-	setTotalEpochs(epochs: number): void;
 	setDataset(id: DatasetId): void;
 	setDatasetId(datasetId: DatasetId): void;
 	setTrainingConfig(trainingConfig: TrainingConfig): void;
 	setError(message: string): void;
 	updateTrainingConfig(update: Partial<TrainingConfig>): void;
 	setDatasetLoadProgress(progress: number): void;
+	beginRun(epochs: number, network: string): number;
 	reset(): void;
 }
 
-const INITIAL_STATE = {
-	status: "idle" as TrainingStatus,
+/** What a run fills in. Both a new run and Reset clear it. */
+const NO_RESULTS = {
 	currentEpoch: 0,
 	currentBatch: 0,
 	totalBatches: 0,
 	metricsHistory: [] as MetricsHistoryPoint[],
 	testMetrics: null as { loss: number; accuracy: number } | null,
-	totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
 	latestWeights: [] as WeightSnapshot[],
 	latestConfusionMatrix: null as number[][] | null,
 	errorMessage: null,
-	datasetId: DEFAULT_DATASET_ID as DatasetId,
-	trainingConfig: DEFAULT_TRAINING_CONFIG,
 	datasetLoadProgress: 0,
 };
 
+const INITIAL_STATE = {
+	...NO_RESULTS,
+	status: "idle" as TrainingStatus,
+	runId: 0,
+	runNetwork: null as string | null,
+	totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
+	datasetId: DEFAULT_DATASET_ID as DatasetId,
+	trainingConfig: DEFAULT_TRAINING_CONFIG,
+};
+
+/** From the start of a run to its end, pauses included, the settings are locked. */
+export const settingsLocked = (state: TrainingStore) =>
+	["loading", "training", "paused"].includes(state.status);
+
 export const useTrainingStore = create<TrainingStore>()(
 	devtools(
-		(set) => ({
+		(set, get) => ({
 			...INITIAL_STATE,
 
 			setStatus(status) {
@@ -101,10 +114,6 @@ export const useTrainingStore = create<TrainingStore>()(
 
 			setTestMetrics(testMetrics) {
 				set({ testMetrics }, false, "setTestMetrics");
-			},
-
-			setTotalEpochs(totalEpochs) {
-				set({ totalEpochs }, false, "setTotalEpochs");
 			},
 
 			setDataset(id) {
@@ -148,20 +157,32 @@ export const useTrainingStore = create<TrainingStore>()(
 				set({ datasetLoadProgress: progress }, false, "setDatasetLoadProgress");
 			},
 
-			reset() {
+			/** Start a run and return its id. */
+			beginRun(totalEpochs, runNetwork) {
+				const { runId } = get();
 				set(
 					{
-						status: "idle",
-						currentEpoch: 0,
-						currentBatch: 0,
-						totalBatches: 0,
-						metricsHistory: [],
-						testMetrics: null,
-						totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
-						latestWeights: [],
-						latestConfusionMatrix: null,
-						errorMessage: null,
+						...NO_RESULTS,
+						status: "loading",
+						runId: runId + 1,
+						runNetwork,
+						totalEpochs,
 					},
+					false,
+					"beginRun",
+				);
+				return runId + 1;
+			},
+
+			reset() {
+				set(
+					(state) => ({
+						...NO_RESULTS,
+						status: "idle",
+						runId: state.runId + 1,
+						runNetwork: null,
+						totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
+					}),
 					false,
 					"reset",
 				);

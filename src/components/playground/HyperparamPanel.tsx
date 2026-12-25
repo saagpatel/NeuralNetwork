@@ -2,7 +2,7 @@
 
 import { Select } from "@/components/ui/Select";
 import { Slider } from "@/components/ui/Slider";
-import { useTrainingStore } from "@/stores/training-store";
+import { settingsLocked, useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
 import type { OptimizerType, RegularizationType } from "@/types";
 
@@ -31,12 +31,11 @@ const SNAPSHOT_RATE_OPTIONS = [1, 5, 10, 20].map((n) => ({
 
 export function HyperparamPanel() {
 	const config = useTrainingStore((s) => s.trainingConfig);
-	const status = useTrainingStore((s) => s.status);
 	const updateConfig = useTrainingStore((s) => s.updateTrainingConfig);
 	const snapshotRate = useUIStore((s) => s.snapshotEveryNBatches);
 	const setSnapshotRate = useUIStore((s) => s.setSnapshotRate);
 
-	const disabled = status === "training" || status === "loading";
+	const disabled = useTrainingStore(settingsLocked);
 
 	return (
 		<div className="p-3">

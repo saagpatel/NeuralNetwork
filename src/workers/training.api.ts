@@ -21,13 +21,14 @@ export interface TrainingWorkerAPI {
 		datasetId: DatasetId,
 		snapshotEveryNBatches: number,
 		onUpdate: (update: TrainingUpdate) => void,
-		onComplete: (finalMetrics: FinalMetrics) => void,
-		onError: (message: string) => void,
+		// Both are waited for, so the page has the news before `start` resolves.
+		onComplete: (finalMetrics: FinalMetrics) => void | Promise<void>,
+		onError: (message: string) => void | Promise<void>,
 		onLoadProgress: (progress: number) => void,
 	): Promise<void>;
 	pause(): Promise<void>;
 	resume(): Promise<void>;
-	stop(): Promise<void>;
+	reset(): Promise<void>;
 	getActivations(sampleIndex: number): Promise<LayerActivation[]>;
 	getActivationsBatch(sampleIndices: number[]): Promise<LayerActivation[][]>;
 	getTestSamples(n: number): Promise<{ xs: number[][][]; ys: number[] }>;
@@ -38,7 +39,7 @@ let _api: Comlink.Remote<TrainingWorkerAPI> | null = null;
 
 /**
  * Create (or return existing) the training Web Worker and its Comlink-wrapped API.
- * Call this once, then reuse the returned api across train/pause/resume/stop calls.
+ * Call this once, then reuse the returned api across train/pause/resume/reset calls.
  */
 export function getTrainingWorker(): {
 	worker: Worker;
