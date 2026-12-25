@@ -165,7 +165,7 @@ export function TrainingControls() {
 	};
 
 	return (
-		<div className="flex items-center gap-4 px-4 py-2 min-h-14">
+		<div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 min-h-14">
 			{errorMessage && (
 				<p role="alert" className="text-xs text-red-400">
 					Training failed: {errorMessage}
