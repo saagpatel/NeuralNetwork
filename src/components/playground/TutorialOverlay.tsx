@@ -22,13 +22,16 @@ export function TutorialOverlay() {
 	const tutorial = TUTORIALS.find((t) => t.id === activeTutorialId);
 	const step = tutorial?.steps[tutorialStep];
 	const here = step ? `${activeTutorialId}/${tutorialStep}` : "";
-	// A step that changes settings waits while a run has them locked.
+	const [held, setHeld] = useState(""); // the step that had to wait for a run
+	// A step that changes settings waits while a run has them locked. After the
+	// run it waits for Next, so the new results stay until they were seen.
 	const waits =
-		locked &&
+		(locked || here === held) &&
 		here !== done &&
 		Boolean(step?.presetId || step?.enableOverfitting);
 
 	useEffect(() => {
+		setHeld(waits ? here : "");
 		if (waits || here === done) return;
 		setDone(here);
 		if (!step) return;
@@ -50,6 +53,13 @@ export function TutorialOverlay() {
 	if (!tutorial || !step) return null;
 
 	const isLast = tutorialStep === tutorial.steps.length - 1;
+	let { title, body } = step;
+	if (waits) {
+		title = locked ? "Waiting for your run" : "Your run is over";
+		body = locked
+			? "The next step changes the network or the settings. Press Next when your run ends, or press Reset first."
+			: "The next step changes the network or the settings. Look at your results, then press Next.";
+	}
 
 	return (
 		<div
@@ -87,14 +97,8 @@ export function TutorialOverlay() {
 				</div>
 			</div>
 			<div aria-live="polite" className="px-4 py-3">
-				<p className="text-xs font-semibold text-slate-200 mb-1">
-					{waits ? "Waiting for your run" : step.title}
-				</p>
-				<p className="text-xs text-slate-400 leading-relaxed">
-					{waits
-						? "The next step changes the network or the settings. It starts when your run ends, or when you press Reset."
-						: step.body}
-				</p>
+				<p className="text-xs font-semibold text-slate-200 mb-1">{title}</p>
+				<p className="text-xs text-slate-400 leading-relaxed">{body}</p>
 			</div>
 			<div className="flex items-center justify-between px-4 py-3 border-t border-slate-800">
 				<button
@@ -118,13 +122,14 @@ export function TutorialOverlay() {
 				<button
 					type="button"
 					onClick={() => {
-						if (isLast) setActiveTutorial(null);
+						if (waits) setHeld("");
+						else if (isLast) setActiveTutorial(null);
 						else setTutorialStep(tutorialStep + 1);
 					}}
-					disabled={waits}
+					disabled={waits && locked}
 					className="text-xs text-blue-400 hover:text-blue-300 disabled:opacity-30 disabled:cursor-not-allowed font-medium transition-colors"
 				>
-					{isLast ? "Finish" : "Next"}
+					{isLast && !waits ? "Finish" : "Next"}
 				</button>
 			</div>
 		</div>

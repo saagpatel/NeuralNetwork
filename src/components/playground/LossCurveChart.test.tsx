@@ -1,4 +1,10 @@
-import { act, cleanup, render } from "@testing-library/react";
+import {
+	act,
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { startTraining } from "@/lib/run-training";
 import { useTrainingStore } from "@/stores/training-store";
@@ -56,4 +62,20 @@ it("draws the penalty the worker reports as a line of its own", async () => {
 	expect(penalty).not.toBe(error);
 	expect(container.textContent).toContain("Train error");
 	expect(container.textContent).toContain("Penalty");
+});
+
+it("counts epochs from 1 on the axis, in the table and in the tooltip", async () => {
+	const { container } = render(<LossCurveChart />);
+	await epochs(0);
+	const text = (query: string) =>
+		[...container.querySelectorAll(query)].map((el) => el.textContent);
+	expect(text(".x-axis .tick text")[0]).toBe("1");
+	expect(
+		screen.getAllByRole("rowheader").map((cell) => cell.textContent),
+	).toEqual(["1", "2"]);
+
+	const box = { getBBox: () => new DOMRect(0, 0, 80, 60) }; // jsdom has none
+	Object.assign(container.querySelector(".tooltip text")!, box);
+	fireEvent.mouseMove(container.querySelector(".overlay")!, { clientX: 0 });
+	expect(text(".tooltip tspan")[0]).toBe("Epoch 1");
 });

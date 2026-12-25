@@ -113,7 +113,9 @@ export function PruneChart({
 			<p className="mt-1 text-[10px] text-slate-400">
 				{hidden && Object.keys(known).length > 0
 					? "You changed the settings after these runs. Change them back to see their lines."
-					: "Train again with another regularization to add its line."}
+					: shown.length > 0 &&
+						shown.length < KINDS.length &&
+						"Train again with another regularization to add its line."}
 			</p>
 			<p className="sr-only">
 				Real score by share of connections removed.{" "}
