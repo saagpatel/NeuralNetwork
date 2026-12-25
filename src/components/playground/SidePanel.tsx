@@ -57,7 +57,8 @@ export function SidePanel(props: SidePanelProps) {
 	useEffect(() => {
 		if (!drawer) return;
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape") onClose();
+			// A menu or the tour that used this Escape for itself says so.
+			if (e.key === "Escape" && !e.defaultPrevented) onClose();
 		};
 		document.addEventListener("keydown", onKey);
 		return () => document.removeEventListener("keydown", onKey);

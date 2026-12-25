@@ -1,6 +1,6 @@
 import * as Comlink from "comlink";
 import { validateArchitecture } from "@/lib/architecture-validator";
-import { saveBestReal } from "@/lib/best-real";
+import { keepBestReal } from "@/lib/best-real";
 import { networkKey, type RunSetup, setupKey, setupOf } from "@/lib/run-setup";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
@@ -49,10 +49,7 @@ function onComplete(metrics: FinalMetrics) {
 	const store = useTrainingStore.getState();
 	store.setStatus("complete");
 	const { realScore, bestReal } = store;
-	if (realScore !== null && (bestReal === null || realScore > bestReal)) {
-		store.setBestReal(realScore);
-		saveBestReal(realScore);
-	}
+	if (realScore !== null) store.setBestReal(keepBestReal(realScore, bestReal));
 	store.setTestMetrics({
 		loss: metrics.testLoss,
 		accuracy: metrics.testAccuracy,
@@ -66,7 +63,7 @@ const currentSetup = () =>
 		...useUIStore.getState(),
 	});
 
-const messageOf = (err: unknown) =>
+export const messageOf = (err: unknown) =>
 	err instanceof Error ? err.message : String(err);
 
 /** Train with the current settings. */
@@ -129,8 +126,7 @@ async function train(setup: RunSetup, comparing: boolean): Promise<boolean> {
 		const points = await Promise.race([scores, failure]);
 		if (!finished()) return false;
 		if (points) {
-			const curve = { rate: config.regularizationRate, points };
-			store.setPruneCurve(config.regularization, curve, setupKey(setup));
+			store.setPruneCurve(config.regularization, points, setupKey(setup));
 			store.setPruned(points[0]); // nothing cut yet: the slider starts at 0
 		}
 		return true;

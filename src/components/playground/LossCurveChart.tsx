@@ -6,7 +6,10 @@ import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
 import type { MetricsHistoryPoint } from "@/types";
 
-const MARGIN = { top: 20, right: 50, bottom: 36, left: 44 };
+const MARGIN = { top: 34, right: 50, bottom: 36, left: 44 };
+
+const penalized = (data: MetricsHistoryPoint[]) =>
+	data.some((d) => (d.penalty ?? 0) > 0);
 
 function renderChart(
 	container: HTMLDivElement,
@@ -53,7 +56,7 @@ function renderChart(
 		.range([0, innerW]);
 
 	// With L1 or L2 the chart keeps error and penalty on separate lines.
-	const hasPenalty = data.some((d) => (d.penalty ?? 0) > 0);
+	const hasPenalty = penalized(data);
 	const maxLoss =
 		data.length > 0
 			? Math.max(
@@ -74,7 +77,9 @@ function renderChart(
 	const xAxis = d3
 		.axisBottom(xScale)
 		.ticks(Math.min(totalEpochs, 6))
-		.tickSize(-innerH);
+		.tickSize(-innerH)
+		// Epochs count from 1, as in the table and beside the Train button.
+		.tickFormat((d) => (Number.isInteger(+d) ? String(+d + 1) : ""));
 	const yAxisLeft = d3.axisLeft(yLoss).ticks(5).tickSize(-innerW);
 	const yAxisRight = d3.axisRight(yAcc).ticks(5).tickFormat(d3.format(".0%"));
 
@@ -250,7 +255,7 @@ function renderChart(
 		}
 	}
 
-	// Legend
+	// Legend, above the plot so that no line runs through it
 	type LegendItem = { label: string; stroke: string; dash: string };
 	const legend: LegendItem[] = [
 		{
@@ -274,14 +279,17 @@ function renderChart(
 		.data([null])
 		.join("g")
 		.attr("class", "legend")
-		.attr("transform", `translate(${innerW - 72}, ${innerH * 0.4})`);
+		.attr("transform", "translate(0, -24)");
 
 	const legendItems = legendG
 		.selectAll<SVGGElement, LegendItem>("g.legend-item")
 		.data(legend)
 		.join("g")
 		.attr("class", "legend-item")
-		.attr("transform", (_, i) => `translate(0, ${i * 14})`);
+		.attr(
+			"transform",
+			(_, i) => `translate(${(i % 3) * 76}, ${Math.floor(i / 3) * 12})`,
+		);
 
 	legendItems
 		.selectAll<SVGLineElement, LegendItem>("line")
@@ -367,12 +375,12 @@ function renderChart(
 			crosshair.attr("x1", cx).attr("x2", cx).style("display", null);
 
 			const lines2 = [
-				`E${pt.epoch}`,
-				`TL ${pt.trainLoss.toFixed(3)}`,
-				`VL ${pt.valLoss.toFixed(3)}`,
-				...(hasPenalty ? [`P  ${(pt.penalty ?? 0).toFixed(3)}`] : []),
-				`TA ${(pt.trainAccuracy * 100).toFixed(1)}%`,
-				`VA ${(pt.valAccuracy * 100).toFixed(1)}%`,
+				`Epoch ${pt.epoch + 1}`,
+				`${legend[0].label} ${pt.trainLoss.toFixed(3)}`,
+				`${legend[1].label} ${pt.valLoss.toFixed(3)}`,
+				...(hasPenalty ? [`Penalty ${(pt.penalty ?? 0).toFixed(3)}`] : []),
+				`Train acc ${(pt.trainAccuracy * 100).toFixed(1)}%`,
+				`Val acc ${(pt.valAccuracy * 100).toFixed(1)}%`,
 			];
 
 			const textEl = tooltipText.node();
@@ -407,6 +415,7 @@ function renderChart(
 export function LossCurveChart() {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const metricsHistory = useTrainingStore((s) => s.metricsHistory);
+	const hasPenalty = penalized(metricsHistory);
 	const totalEpochs = useTrainingStore((s) => s.totalEpochs);
 	const overfittingMode = useUIStore((s) => s.overfittingMode);
 
@@ -432,31 +441,38 @@ export function LossCurveChart() {
 			) : (
 				<>
 					<div ref={containerRef} className="flex-1 min-h-0" />
-					<table className="sr-only">
-						<caption>Loss and accuracy by epoch</caption>
-						<thead>
-							<tr>
-								<th scope="col">Epoch</th>
-								<th scope="col">Train loss</th>
-								<th scope="col">Validation loss</th>
-								<th scope="col">Penalty</th>
-								<th scope="col">Train accuracy</th>
-								<th scope="col">Validation accuracy</th>
-							</tr>
-						</thead>
-						<tbody>
-							{metricsHistory.map((m) => (
-								<tr key={m.epoch}>
-									<th scope="row">{m.epoch + 1}</th>
-									<td>{m.trainLoss.toFixed(3)}</td>
-									<td>{m.valLoss.toFixed(3)}</td>
-									<td>{(m.penalty ?? 0).toFixed(3)}</td>
-									<td>{(m.trainAccuracy * 100).toFixed(1)}%</td>
-									<td>{(m.valAccuracy * 100).toFixed(1)}%</td>
+					{/* On the box, not the table: a table ignores the 1 pixel size. */}
+					<div className="sr-only">
+						<table>
+							<caption>Loss and accuracy by epoch</caption>
+							<thead>
+								<tr>
+									<th scope="col">Epoch</th>
+									<th scope="col">
+										{hasPenalty ? "Train error" : "Train loss"}
+									</th>
+									<th scope="col">
+										{hasPenalty ? "Validation error" : "Validation loss"}
+									</th>
+									{hasPenalty && <th scope="col">Penalty</th>}
+									<th scope="col">Train accuracy</th>
+									<th scope="col">Validation accuracy</th>
 								</tr>
-							))}
-						</tbody>
-					</table>
+							</thead>
+							<tbody>
+								{metricsHistory.map((m) => (
+									<tr key={m.epoch}>
+										<th scope="row">{m.epoch + 1}</th>
+										<td>{m.trainLoss.toFixed(3)}</td>
+										<td>{m.valLoss.toFixed(3)}</td>
+										{hasPenalty && <td>{(m.penalty ?? 0).toFixed(3)}</td>}
+										<td>{(m.trainAccuracy * 100).toFixed(1)}%</td>
+										<td>{(m.valAccuracy * 100).toFixed(1)}%</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
 				</>
 			)}
 		</div>

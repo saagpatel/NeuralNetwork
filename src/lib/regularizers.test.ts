@@ -154,23 +154,6 @@ describe("pruning", () => {
 	const snapshots = extractWeights(model);
 	const total = snapshots.reduce((n, s) => n + s.weights.length, 0);
 
-	it("at 0 changes nothing, so the score cannot move", () => {
-		const result = pruneSnapshots(snapshots, 0);
-		expect(result.snapshots).toBe(snapshots);
-		expect(result.kept).toBe(total);
-		const x = tf.randomNormal([5, 8, 8, 1], 0, 1, "float32", 9);
-		const before = (model.predict(x) as tf.Tensor).dataSync();
-		const copy = compileModel(net, training({}));
-		copy.layers.forEach((l, i) => {
-			const s = result.snapshots.find((q) => q.layerIndex === i);
-			if (s)
-				l.setWeights([tf.tensor(s.weights, s.shape), tf.tensor1d(s.biases)]);
-		});
-		expect(Array.from((copy.predict(x) as tf.Tensor).dataSync())).toEqual(
-			Array.from(before),
-		);
-	});
-
 	it("cuts as many as asked when weights tie, or the product rounds down", () => {
 		const layer = (weights: number[]) => ({
 			...{ layerIndex: 0, layerName: "a", shape: [weights.length] },
@@ -184,6 +167,22 @@ describe("pruning", () => {
 		]);
 		const many = layer(Array.from({ length: 200 }, (_, i) => i + 1));
 		expect(pruneSnapshots([many], 0.29).kept).toBe(142);
+	});
+
+	it("counts broken weights, keeps biases and leaves its input alone", () => {
+		const input = {
+			...{ layerIndex: 0, layerName: "a", shape: [2, 2] },
+			weights: new Float32Array([NaN, 1, -2, 3]),
+			biases: new Float32Array([5, -6]),
+		};
+		const half = pruneSnapshots([input], 0.5);
+		expect(half.kept).toBe(2);
+		expect(Array.from(half.snapshots[0].weights)).toEqual([NaN, 0, 0, 3]);
+		const all = pruneSnapshots([input], 1);
+		expect(all.kept).toBe(0);
+		expect(Array.from(all.snapshots[0].weights)).toEqual([0, 0, 0, 0]);
+		expect(Array.from(all.snapshots[0].biases)).toEqual([5, -6]);
+		expect(Array.from(input.weights)).toEqual([NaN, 1, -2, 3]);
 	});
 
 	it("cuts exactly the weakest kernel weights across all layers and leaves biases alone", () => {

@@ -21,6 +21,26 @@ async function auditTabs(page: Page, tabs = TABS) {
 	}
 }
 
+/** Drawings with no name of their own and no image around them that has one. */
+const unnamed = (page: Page) =>
+	page.evaluate(() => {
+		const named = (el: Element) =>
+			Boolean(
+				el.getAttribute("aria-label") ||
+					document.getElementById(el.getAttribute("aria-labelledby") ?? ""),
+			);
+		return [...document.querySelectorAll("canvas, svg, [role=img]")]
+			.filter((el) => {
+				const image = el.parentElement?.closest("[role=img]");
+				return (
+					!el.closest("button, [aria-hidden=true]") &&
+					!named(el) &&
+					!(image && named(image))
+				);
+			})
+			.map((el) => el.outerHTML.slice(0, 120));
+	});
+
 async function train(page: Page) {
 	await page.goto("/");
 	await page.getByLabel("Epochs", { exact: true }).fill("1");
@@ -49,21 +69,28 @@ test("axe finds nothing after a run, on every tab, and every chart and canvas ha
 }) => {
 	await train(page);
 	await auditTabs(page);
-	// Each canvas or chart is an image with a name, or sits inside something that has one.
-	const found = await page.evaluate(() => {
-		const all = [...document.querySelectorAll("canvas, svg")];
-		const unnamed = all.filter(
-			(el) =>
-				!el.closest("[aria-label], [aria-labelledby], button") &&
-				el.getAttribute("aria-hidden") !== "true",
-		);
-		return {
-			total: all.length,
-			unnamed: unnamed.map((el) => `${el.tagName}.${el.className}`),
-		};
-	});
-	expect(found.total).toBeGreaterThan(2);
-	expect(found.unnamed).toEqual([]);
+
+	// Nothing drawn is left without words, on any tab.
+	for (const [tab, drawn] of [
+		["Loss", "#results-panel svg"],
+		["Confusion", "#results-panel canvas[role=img]"],
+		["Activations", "#results-panel div[role=img]"],
+		["Prune", "#results-panel figure svg"],
+	]) {
+		await page.getByRole("tab", { name: tab, exact: true }).click();
+		await expect(page.locator(drawn).first()).toBeVisible();
+		expect(await unnamed(page), tab).toEqual([]);
+		// And this check does notice when the words are gone.
+		await page
+			.locator(drawn)
+			.first()
+			.evaluate((el) => {
+				el.removeAttribute("aria-label");
+				el.removeAttribute("aria-labelledby");
+			});
+		expect(await unnamed(page), `${tab}, name removed`).toHaveLength(1);
+		// Leaving the tab and coming back draws it anew, with its name.
+	}
 
 	// Another network: a notice takes the place of the results, on every tab.
 	const notice = page

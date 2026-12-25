@@ -1,15 +1,16 @@
+import { readStored, store } from "./storage";
+
 const KEY = "nnp-best-real";
 
-/** Run a storage call. Storage can be blocked; the score then lasts until the page closes. */
-function safely<T>(call: () => T): T | null {
-	try {
-		return call();
-	} catch {
-		return null;
-	}
+/** The best real score kept in this browser, or 0. Anything but a percentage is ignored. */
+export function loadBestReal(): number {
+	const saved = Number(readStored(KEY));
+	return saved > 0 && saved <= 100 ? saved : 0;
 }
 
-export const loadBestReal = () =>
-	Number(safely(() => localStorage.getItem(KEY)));
-export const saveBestReal = (score: number) =>
-	safely(() => localStorage.setItem(KEY, String(score)));
+/** Keep a score if it is the best. Asks the storage again, as another tab may have done better. */
+export function keepBestReal(score: number, known: number | null): number {
+	const best = Math.max(score, known ?? 0, loadBestReal());
+	store(KEY, String(best));
+	return best;
+}

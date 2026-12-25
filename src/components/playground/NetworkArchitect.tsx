@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { Slider } from "@/components/ui/Slider";
@@ -147,6 +148,25 @@ export function NetworkArchitect() {
 		}
 	}
 
+	const addButton = useRef<HTMLButtonElement>(null);
+	const list = useRef<HTMLDivElement>(null);
+
+	/** Close the menu and go back to its button, or to the last layer when that is off. */
+	function leaveMenu(type?: LayerConfig["type"]) {
+		flushSync(() => (type ? handleAddLayer(type) : setAddMenuOpen(false)));
+		addButton.current?.focus();
+		if (document.activeElement !== addButton.current) focusRemove(Infinity);
+	}
+
+	/** Focus the remove button of layer `i`, the last one, or the add button. */
+	function focusRemove(i: number) {
+		const buttons = list.current?.querySelectorAll<HTMLButtonElement>(
+			"[data-remove-layer]",
+		);
+		const last = (buttons?.length ?? 0) - 1;
+		(buttons?.[Math.min(i, last)] ?? addButton.current)?.focus();
+	}
+
 	return (
 		<div className="p-3">
 			{/* Preset selector */}
@@ -191,7 +211,7 @@ export function NetworkArchitect() {
 			)}
 
 			{/* Layer list */}
-			<div className="flex flex-col gap-1.5 mb-2">
+			<div ref={list} className="flex flex-col gap-1.5 mb-2">
 				{layers.map((layer, i) => {
 					const errs = errorsByLayer.get(i) ?? [];
 					const colorClass =
@@ -216,7 +236,11 @@ export function NetworkArchitect() {
 								<button
 									type="button"
 									disabled={isTraining}
-									onClick={() => removeLayer(i)}
+									data-remove-layer
+									onClick={() => {
+										flushSync(() => removeLayer(i));
+										focusRemove(i);
+									}}
 									className="text-slate-400 hover:text-red-400 disabled:opacity-30 transition-colors text-xs leading-none"
 									title="Remove layer"
 									aria-label={`Remove layer ${i + 1}, ${LAYER_TYPE_LABELS[layer.type] ?? layer.type}`}
@@ -389,7 +413,11 @@ export function NetworkArchitect() {
 			{/* Add layer button */}
 			<div
 				className="relative"
-				onKeyDown={(e) => e.key === "Escape" && setAddMenuOpen(false)}
+				onKeyDown={(e) => {
+					if (e.key !== "Escape" || !addMenuOpen) return;
+					e.preventDefault(); // used here, so an open drawer stays
+					leaveMenu();
+				}}
 			>
 				<Button
 					variant="ghost"
@@ -400,7 +428,8 @@ export function NetworkArchitect() {
 					}
 					onClick={() => setAddMenuOpen((o) => !o)}
 					aria-expanded={addMenuOpen}
-					aria-haspopup="true"
+					aria-haspopup
+					ref={addButton}
 					className="w-full border border-dashed border-slate-700 hover:border-slate-500 text-slate-400"
 				>
 					+ Add Layer
@@ -417,8 +446,8 @@ export function NetworkArchitect() {
 							<button
 								key={type}
 								type="button"
-								onClick={() => handleAddLayer(type)}
-								className="w-full text-left px-3 py-1.5 text-xs transition-colors text-slate-300 hover:bg-slate-800"
+								onClick={() => leaveMenu(type)}
+								className="focus-inside w-full text-left px-3 py-1.5 text-xs transition-colors text-slate-300 hover:bg-slate-800"
 							>
 								{label}
 							</button>

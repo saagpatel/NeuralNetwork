@@ -5,7 +5,7 @@ import { describeNetwork } from "./network-text";
 describe("describeNetwork", () => {
 	it("names every layer of the Simple Dense preset", () => {
 		expect(describeNetwork(PRESETS[0].layers, [28, 28, 1])).toBe(
-			"1. Input, 28 by 28 by 1. 2. Flatten. 3. Dense, 128 units, relu. 4. Dense, 10 units, softmax.",
+			"Input, 28 by 28 by 1. 1. Flatten. 2. Dense, 128 units, relu. 3. Dense, 10 units, softmax.",
 		);
 	});
 

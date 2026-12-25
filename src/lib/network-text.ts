@@ -16,12 +16,11 @@ export function describeLayer(layer: LayerConfig): string {
 	}
 }
 
-/** The whole network as one sentence per layer. */
+/** The whole network as one sentence per layer, numbered as in the layer list. */
 export function describeNetwork(
 	layers: LayerConfig[],
 	inputShape: number[],
 ): string {
-	return [`Input, ${inputShape.join(" by ")}`, ...layers.map(describeLayer)]
-		.map((text, i) => `${i + 1}. ${text}.`)
-		.join(" ");
+	const named = layers.map((layer, i) => `${i + 1}. ${describeLayer(layer)}.`);
+	return [`Input, ${inputShape.join(" by ")}.`, ...named].join(" ");
 }

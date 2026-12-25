@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 
 interface ButtonProps {
 	variant: "primary" | "secondary" | "ghost" | "danger";
@@ -8,6 +8,9 @@ interface ButtonProps {
 	children: ReactNode;
 	title?: string;
 	className?: string;
+	ref?: Ref<HTMLButtonElement>;
+	"aria-expanded"?: boolean;
+	"aria-haspopup"?: boolean;
 }
 
 const VARIANT_CLASSES: Record<ButtonProps["variant"], string> = {
@@ -31,13 +34,21 @@ export function Button({
 	children,
 	title,
 	className = "",
+	...rest
 }: ButtonProps) {
+	// A button that switches off while it has the focus keeps it. A disabled one
+	// would drop it, and the next Tab would start somewhere else.
+	const [focused, setFocused] = useState(false);
 	return (
 		<button
 			type="button"
-			disabled={disabled}
-			onClick={onClick}
+			disabled={disabled && !focused}
+			aria-disabled={disabled}
+			onFocus={() => setFocused(true)}
+			onBlur={() => setFocused(false)}
+			onClick={() => !disabled && onClick()}
 			title={title}
+			{...rest}
 			className={[
 				"inline-flex items-center justify-center gap-1.5 rounded border font-medium",
 				"transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 focus:ring-offset-slate-950",
