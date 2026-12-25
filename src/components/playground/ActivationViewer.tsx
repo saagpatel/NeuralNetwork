@@ -304,12 +304,13 @@ export function ActivationViewer() {
 		setLoading(true);
 		setErrorMessage(null);
 		try {
-			const { api } = getTrainingWorker();
-			const result = await api.getTestSamples(20);
+			const { api, failure } = getTrainingWorker();
+			const result = await Promise.race([api.getTestSamples(20), failure]);
 			// Also run activations for first sample to get predictions
-			const activationBatch = await api.getActivationsBatch(
-				result.xs.map((_, index) => index),
-			);
+			const activationBatch = await Promise.race([
+				api.getActivationsBatch(result.xs.map((_, index) => index)),
+				failure,
+			]);
 			const actResult = activationBatch[0] ?? [];
 			// Extract predictions from output layer
 			const outputAct = actResult[actResult.length - 1];
@@ -358,10 +359,11 @@ export function ActivationViewer() {
 	const handleSelectSample = async (idx: number) => {
 		setSelectedIndex(idx);
 		try {
-			const { api } = getTrainingWorker();
-			const acts = await api.getActivations(idx);
-			setActivations(acts);
+			const { api, failure } = getTrainingWorker();
+			setActivations(await Promise.race([api.getActivations(idx), failure]));
+			setErrorMessage(null);
 		} catch (error) {
+			setActivations(null); // the old ones belong to another digit
 			console.warn("Selected activation unavailable", error);
 			setErrorMessage("Selected activations unavailable.");
 		}

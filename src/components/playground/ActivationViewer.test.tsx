@@ -1,8 +1,68 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
-import { DenseActivationBar } from "./ActivationViewer";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useTrainingStore } from "@/stores/training-store";
+import { getTrainingWorker } from "@/workers/training.api";
+import { ActivationViewer, DenseActivationBar } from "./ActivationViewer";
 
-afterEach(cleanup);
+vi.mock("@/workers/training.api", () => ({ getTrainingWorker: vi.fn() }));
+
+const LAYER = [
+	{ layerName: "out", shape: [1, 2], data: new Float32Array([0, 1]) },
+];
+const never = () => new Promise<never>(() => undefined);
+
+/** A worker that answers with `api` until `lose` is called. */
+function worker(api: object): () => void {
+	let lose = () => {};
+	const failure = new Promise<never>((_, reject) => {
+		lose = () => reject(new Error("gone"));
+	});
+	failure.catch(() => undefined);
+	vi.mocked(getTrainingWorker).mockReturnValue({
+		api,
+		failure,
+	} as unknown as ReturnType<typeof getTrainingWorker>);
+	return () => lose();
+}
+
+beforeEach(() => {
+	vi.spyOn(console, "warn").mockImplementation(() => undefined);
+	useTrainingStore.setState({ status: "complete" });
+});
+
+afterEach(() => {
+	cleanup();
+	vi.restoreAllMocks();
+	useTrainingStore.setState({ status: "idle" });
+});
+
+it("stops loading and says so when the worker is lost before it answers", async () => {
+	const lose = worker({ getTestSamples: never });
+	render(<ActivationViewer />);
+	expect(screen.getByText("Loading samples…")).toBeTruthy();
+	await act(async () => lose());
+	await waitFor(() =>
+		expect(screen.queryByText("Loading samples…")).toBeNull(),
+	);
+	expect(screen.getByRole("status").textContent).toContain("unavailable");
+});
+
+it("never leaves one digit's activations beside another digit", async () => {
+	const lose = worker({
+		getTestSamples: async () => ({ xs: [[0], [1]], ys: [1, 1] }),
+		getActivationsBatch: async () => [LAYER, LAYER],
+		getActivations: never,
+	});
+	render(<ActivationViewer />);
+	await screen.findByText("Layer Activations");
+	const digits = screen.getAllByRole("button");
+	act(() => digits[1]!.click());
+	await act(async () => lose());
+	await waitFor(() =>
+		expect(screen.queryByText("Layer Activations")).toBeNull(),
+	);
+	expect(screen.getByRole("status").textContent).toContain("unavailable");
+});
 
 it("names the strongest of all outputs, not only of those it draws", () => {
 	const outputs = new Float32Array(128);
