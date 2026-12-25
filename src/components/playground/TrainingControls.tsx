@@ -5,7 +5,11 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { validateArchitecture } from "@/lib/architecture-validator";
 import { resetTraining, startTraining, togglePause } from "@/lib/run-training";
 import { useArchitectureStore } from "@/stores/architecture-store";
-import { settingsLocked, useTrainingStore } from "@/stores/training-store";
+import {
+	runPhase,
+	settingsLocked,
+	useTrainingStore,
+} from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
 
 export function TrainingControls() {
@@ -25,7 +29,8 @@ export function TrainingControls() {
 
 	const locked = useTrainingStore(settingsLocked);
 	const comparing = useTrainingStore((s) => s.comparing);
-	const isActive = status === "training" || status === "paused";
+	const phase = useTrainingStore(runPhase);
+	const isActive = phase === "training" || phase === "paused";
 	const handlePlayPause = isActive ? togglePause : startTraining;
 
 	const validationErrors = validateArchitecture(layers, inputShape);
@@ -69,14 +74,14 @@ export function TrainingControls() {
 				}
 				onClick={handlePlayPause}
 				title={
-					status === "training"
+					phase === "training"
 						? "Pause training"
-						: status === "paused"
+						: phase === "paused"
 							? "Resume training"
 							: "Start training"
 				}
 			>
-				{status === "training" ? (
+				{phase === "training" ? (
 					<>
 						<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
 							<rect x="2" y="1" width="3" height="10" rx="0.5" />
@@ -84,7 +89,7 @@ export function TrainingControls() {
 						</svg>
 						Pause
 					</>
-				) : status === "paused" ? (
+				) : phase === "paused" ? (
 					<>
 						<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
 							<path d="M2 1.5l9 4.5-9 4.5V1.5z" />
@@ -160,12 +165,12 @@ export function TrainingControls() {
 			<div className="ml-auto">
 				<span
 					role="status"
-					className={`text-xs font-medium ${STATUS_COLORS[status] ?? "text-slate-400"}`}
+					className={`text-xs font-medium ${STATUS_COLORS[phase] ?? "text-slate-400"}`}
 				>
 					{/* One word for all three runs, not "Complete" after each. */}
-					{comparing && status !== "paused"
+					{comparing && phase !== "paused"
 						? "Comparing"
-						: (STATUS_LABELS[status] ?? status)}
+						: (STATUS_LABELS[phase] ?? phase)}
 				</span>
 			</div>
 

@@ -25,7 +25,9 @@ interface TrainingStore {
 	status: TrainingStatus;
 	runId: number; // goes up with each start and reset, so late news of an old run is dropped
 	runNetwork: string | null; // the network the results belong to, see networkKey
+	runKind: RegularizationType | null; // how the network of the last run was trained
 	comparing: RegularizationType | null; // the kind a comparison is training now
+	held: boolean; // Pause was pressed in a comparison: no next run before Resume
 	currentEpoch: number;
 	currentBatch: number;
 	totalBatches: number;
@@ -49,6 +51,7 @@ interface TrainingStore {
 	pruneSetup: string; // the settings all the curves share, see setupKey
 
 	setStatus(status: TrainingStatus): void;
+	setHeld(held: boolean): void;
 	setProgress(epoch: number, batch: number, totalBatches: number): void;
 	appendMetrics(point: MetricsHistoryPoint): void;
 	setWeights(snapshots: WeightSnapshot[]): void;
@@ -77,6 +80,7 @@ interface TrainingStore {
 		epochs: number,
 		network: string,
 		comparing: RegularizationType | null,
+		kind?: RegularizationType | null,
 	): number;
 	reset(): void;
 }
@@ -98,6 +102,7 @@ const NO_RESULTS = {
 	pruneFraction: 0,
 	pruned: null as PruneReading | null,
 	pruneError: null as string | null,
+	held: false,
 };
 
 const INITIAL_STATE = {
@@ -105,6 +110,7 @@ const INITIAL_STATE = {
 	status: "idle" as TrainingStatus,
 	runId: 0,
 	runNetwork: null as string | null,
+	runKind: null as RegularizationType | null,
 	comparing: null as RegularizationType | null,
 	totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
 	datasetId: DEFAULT_DATASET_ID as DatasetId,
@@ -119,6 +125,17 @@ export const settingsLocked = (state: TrainingStore) =>
 	state.comparing !== null ||
 	["loading", "training", "paused"].includes(state.status);
 
+/**
+ * What the Pause button and the status line go by. A comparison is one long run
+ * for them: between its three runs it is still going, or paused.
+ */
+export function runPhase(state: TrainingStore): TrainingStatus {
+	const { status, comparing, held } = state;
+	const between = status === "complete" || status === "loading";
+	if (comparing === null || !between) return status;
+	return held ? "paused" : "training";
+}
+
 export const useTrainingStore = create<TrainingStore>()(
 	devtools(
 		(set, get) => ({
@@ -126,6 +143,10 @@ export const useTrainingStore = create<TrainingStore>()(
 
 			setStatus(status) {
 				set({ status }, false, "setStatus");
+			},
+
+			setHeld(held) {
+				set({ held }, false, "setHeld");
 			},
 
 			setProgress(epoch, batch, totalBatches) {
@@ -252,11 +273,11 @@ export const useTrainingStore = create<TrainingStore>()(
 			},
 
 			endComparison() {
-				set({ comparing: null }, false, "endComparison");
+				set({ comparing: null, held: false }, false, "endComparison");
 			},
 
 			/** Start a run and return its id. */
-			beginRun(totalEpochs, runNetwork, comparing) {
+			beginRun(totalEpochs, runNetwork, comparing, runKind = null) {
 				const { runId } = get();
 				set(
 					{
@@ -264,6 +285,7 @@ export const useTrainingStore = create<TrainingStore>()(
 						status: "loading",
 						runId: runId + 1,
 						runNetwork,
+						runKind,
 						comparing,
 						totalEpochs,
 					},
@@ -280,6 +302,7 @@ export const useTrainingStore = create<TrainingStore>()(
 						status: "idle",
 						runId: state.runId + 1,
 						runNetwork: null,
+						runKind: null,
 						comparing: null,
 						pruneCurves: {},
 						totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,

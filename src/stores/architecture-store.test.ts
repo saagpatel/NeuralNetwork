@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_TRAINING_CONFIG } from "@/constants/defaults";
 import { MAX_NETWORK_LAYERS } from "@/constants/network";
 import type { LayerConfig } from "@/types";
 import { useArchitectureStore } from "./architecture-store";
@@ -32,5 +33,16 @@ describe("applyPreset", () => {
 
 		expect(useArchitectureStore.getState().inputShape).toEqual([32, 32, 3]);
 		expect(useTrainingStore.getState().datasetId).toBe("cifar10");
+	});
+
+	it("brings the seed that drawn digits need when an old link had none", () => {
+		const training = useTrainingStore.getState();
+		training.setDatasetId("mnist");
+		training.setTrainingConfig({ ...DEFAULT_TRAINING_CONFIG, seed: undefined });
+
+		useArchitectureStore.getState().applyPreset("deep-dense");
+
+		expect(useTrainingStore.getState().datasetId).toBe("drawn");
+		expect(useTrainingStore.getState().trainingConfig.seed).toBe(1);
 	});
 });

@@ -6,6 +6,7 @@ import {
 	screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { startTraining } from "@/lib/run-training";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
@@ -18,6 +19,7 @@ import { TrainingControls } from "./TrainingControls";
 const api = vi.hoisted(() => ({
 	start: vi.fn(),
 	pause: vi.fn(async () => undefined),
+	resume: vi.fn(async () => undefined),
 	reset: vi.fn(async () => undefined),
 	pruneScores: vi.fn(),
 }));
@@ -134,6 +136,7 @@ describe("the three-way comparison", () => {
 		await endRun(0); // now it is complete, and being scored
 		expect(store().status).toBe("complete");
 		expect(open()).toEqual([]);
+		await press("Resume");
 		for (const n of [0, 1, 2]) {
 			if (n > 0) await endRun(n);
 			await score(n);
@@ -141,7 +144,108 @@ describe("the three-way comparison", () => {
 		expect(open().length).toBeGreaterThan(10);
 	});
 
-	it("stops at Reset, and at a Train pressed while a run is scored", async () => {
+	it("starts all three the same when the settings lack a seed", async () => {
+		// However they got there: the page shows seed 1, so seed 1 it is.
+		const { seed: _seed, ...config } = store().trainingConfig;
+		act(() => useTrainingStore.setState({ trainingConfig: config }));
+		await press(COMPARE);
+		for (const n of [0, 1, 2]) {
+			await endRun(n);
+			await score(n);
+		}
+		await press("Train");
+		const seeds = api.start.mock.calls.map((call) => call[1].seed);
+		expect(seeds).toEqual([1, 1, 1, 1]);
+	});
+
+	it("keeps the Pause button between runs, and waits there until Resume", async () => {
+		await press(COMPARE);
+		expect(button("Pause").disabled).toBe(true); // still loading
+		act(() => store().setStatus("training"));
+		await endRun(0);
+		expect(screen.queryByRole("button", { name: "Train" })).toBeNull();
+		await press("Pause");
+		expect(screen.getByText("Paused")).not.toBeNull();
+		await score(0);
+		expect(kinds()).toEqual(["none"]);
+		expect(lines()).toBe(1);
+		await press("Resume");
+		expect(kinds()).toEqual(["none", "l1"]);
+		expect(store().comparing).toBe("l1");
+
+		// Resumed while still scoring, it goes on by itself.
+		await endRun(1);
+		await press("Pause");
+		await press("Resume");
+		expect(kinds()).toHaveLength(2);
+		await score(1);
+		expect(kinds()).toEqual(["none", "l1", "l2"]);
+		await endRun(2);
+		await score(2);
+		expect(lines()).toBe(3);
+		expect(button("Train").disabled).toBe(false);
+	});
+
+	it("remembers a Pause that came too late for its run", async () => {
+		await press(COMPARE);
+		act(() => store().setStatus("training"));
+		await press("Pause"); // the last batch is over, the worker is scoring
+		await endRun(0);
+		expect(screen.getByText("Paused")).not.toBeNull();
+		await score(0);
+		expect(kinds()).toEqual(["none"]);
+		expect(screen.getByText("Paused")).not.toBeNull();
+		await press("Resume");
+		expect(kinds()).toEqual(["none", "l1"]);
+		expect(screen.getByText("Comparing")).not.toBeNull();
+
+		// A pause within a run still stops the worker, and holds nothing after Resume.
+		act(() => store().setStatus("training"));
+		await press("Pause");
+		await press("Resume");
+		expect(api.resume).toHaveBeenCalled();
+		expect(store().status).toBe("training");
+		await endRun(1);
+		await score(1);
+		expect(kinds()).toEqual(["none", "l1", "l2"]);
+
+		// After the last run there is nothing left to hold.
+		act(() => store().setStatus("training"));
+		await press("Pause");
+		await endRun(2);
+		await score(2);
+		expect(screen.getByText("Complete")).not.toBeNull();
+		expect(button("Train").disabled).toBe(false);
+	});
+
+	it("ends at a Reset while it is held", async () => {
+		await press(COMPARE);
+		await endRun(0);
+		await press("Pause");
+		await score(0);
+		await press("Reset");
+		expect(kinds()).toEqual(["none"]);
+		expect(store()).toMatchObject({ status: "idle", comparing: null });
+		await press("Train");
+		expect(button("Train").disabled).toBe(true); // loading, not held
+	});
+
+	it("names the network it leaves behind", async () => {
+		const readout = () => screen.getByTestId("prune-readout").textContent;
+		await press(COMPARE);
+		for (const n of [0, 1, 2]) {
+			await endRun(n);
+			await score(n);
+		}
+		expect(store().trainingConfig.regularization).toBe("none");
+		expect(readout()).toContain("the L2 network");
+		await press("Train");
+		await endRun(3);
+		await score(3);
+		expect(readout()).toContain("the plain network");
+	});
+
+	it("stops at Reset, and at a run started while another is scored", async () => {
 		await press(COMPARE);
 		await press("Reset");
 		await endRun(0);
@@ -151,7 +255,7 @@ describe("the three-way comparison", () => {
 		act(() => store().updateTrainingConfig({ regularization: "l1" }));
 		await press(COMPARE);
 		await endRun(1);
-		await press("Train");
+		await act(async () => void startTraining()); // no button does this now
 		await score(0);
 		expect(kinds()).toEqual(["none", "none", "l1"]);
 		expect(store()).toMatchObject({ status: "loading", comparing: null });
