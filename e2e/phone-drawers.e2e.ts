@@ -52,3 +52,38 @@ test("on a laptop both panels start open and have no close button", async ({
 		await expect(page.getByRole("complementary", { name })).toBeInViewport();
 	await expect(page.getByRole("button", { name: /^Close / })).toHaveCount(0);
 });
+
+test("on a short phone a drawer scrolls to all of its content", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 568, height: 320 });
+	await page.goto("/");
+	await page.getByTitle("Show scores and results").click();
+	const results = page.getByRole("tabpanel");
+	await page.getByRole("tab", { name: "Prune" }).click();
+	const button = results.getByRole("button", { name: /Train plain/ });
+	const box = await results.boundingBox();
+	expect(box?.height).toBeGreaterThan(250);
+	await button.scrollIntoViewIfNeeded();
+	await expect(button).toBeInViewport({ ratio: 1 });
+	// Escape works after a tap on plain text, with the focus nowhere.
+	await page.getByText("Real handwriting", { exact: true }).click();
+	await page.keyboard.press("Escape");
+	await expect(page.getByTitle("Show scores and results")).toBeFocused();
+});
+
+test("a drawer left open does not come back after a turn of the screen", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 800, height: 600 });
+	await page.goto("/");
+	await page.getByTitle("Show scores and results").click();
+	await expect(
+		page.getByRole("button", { name: "Close scores and results" }),
+	).toBeFocused();
+	await page.setViewportSize({ width: 1100, height: 600 });
+	const open = page.locator("aside:not([inert])");
+	await expect(open).toHaveCount(2); // both are columns now
+	await page.setViewportSize({ width: 800, height: 600 });
+	await expect(open).toHaveCount(0);
+});

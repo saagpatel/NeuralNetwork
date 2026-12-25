@@ -133,6 +133,42 @@ test("axe finds nothing in an open drawer or beside a failure message", async ({
 	}
 });
 
+test("every control the Tab key reaches has a name and shows its focus", async ({
+	page,
+}) => {
+	await page.goto("/");
+	await page.getByRole("tab", { name: "Prune" }).click();
+	await page.locator("body").evaluate((body) => {
+		(document.activeElement as HTMLElement).blur();
+		body.focus();
+	});
+	const seen = new Set<string>();
+	for (let i = 0; i < 80; i++) {
+		await page.keyboard.press("Tab");
+		const here = await page.evaluate(() => {
+			const el = document.activeElement as HTMLElement;
+			if (el === document.body) return null;
+			const label = el.getAttribute("aria-labelledby");
+			const style = getComputedStyle(el);
+			return {
+				name:
+					el.getAttribute("aria-label") ||
+					(label && document.getElementById(label)?.innerText) ||
+					el.innerText?.trim() ||
+					"",
+				html: el.outerHTML.slice(0, 120),
+				focus: `${style.outlineStyle} ${style.outlineWidth}`,
+			};
+		});
+		if (!here) continue;
+		expect(here.name, here.html).not.toBe("");
+		expect(here.focus, here.html).toBe("solid 2px");
+		seen.add(here.name);
+	}
+	for (const name of ["Train", "Overfit demo", "Train plain, L1 and L2"])
+		expect([...seen]).toContain(name);
+});
+
 test("axe notices when a label is taken away", async ({ page }) => {
 	await page.goto("/");
 	await page.getByRole("button", { name: "Train", exact: true }).waitFor();

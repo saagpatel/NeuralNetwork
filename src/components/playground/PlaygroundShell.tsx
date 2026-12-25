@@ -66,10 +66,12 @@ export function PlaygroundShell() {
 	// so the network shows, and opens one at a time as a drawer.
 	const phone = usePhone();
 	const [drawer, setDrawer] = useState<"architect" | "metrics" | null>(null);
+	if (!phone && drawer) setDrawer(null); // a drawer does not come back by itself
 	const architectPanelOpen = phone ? drawer === "architect" : architectColumn;
 	const metricsPanelOpen = phone ? drawer === "metrics" : metricsColumn;
 	const architectOpener = useRef<HTMLButtonElement>(null);
 	const metricsOpener = useRef<HTMLButtonElement>(null);
+	const tutorialOpener = useRef<HTMLButtonElement>(null);
 
 	function togglePanel(panel: "architect" | "metrics") {
 		if (phone) setDrawer(drawer === panel ? null : panel);
@@ -173,8 +175,17 @@ export function PlaygroundShell() {
 				</div>
 				<div className="flex items-center gap-2">
 					{/* Tutorial button */}
-					<div className="relative">
+					<div
+						className="relative"
+						onKeyDown={(e) => {
+							if (e.key !== "Escape" || !tutorialMenuOpen) return;
+							e.preventDefault(); // used here, so an open drawer stays
+							setTutorialMenuOpen(false);
+							tutorialOpener.current?.focus();
+						}}
+					>
 						<button
+							ref={tutorialOpener}
 							type="button"
 							onClick={() => setTutorialMenuOpen((v) => !v)}
 							aria-expanded={tutorialMenuOpen}
@@ -210,7 +221,7 @@ export function PlaygroundShell() {
 											setActiveTutorial(t.id);
 											setTutorialMenuOpen(false);
 										}}
-										className="w-full text-left px-3 py-2.5 hover:bg-slate-800 transition-colors"
+										className="focus-inside w-full text-left px-3 py-2.5 hover:bg-slate-800 transition-colors"
 									>
 										<p className="text-xs font-medium text-slate-200">
 											{t.title}
@@ -332,6 +343,7 @@ export function PlaygroundShell() {
 			{/* Main area. On a phone the panels open as drawers inside it. */}
 			<div className="relative flex flex-1 overflow-hidden">
 				<SidePanel
+					phone={phone}
 					side="left"
 					label="Dataset and network"
 					open={architectPanelOpen}
@@ -362,6 +374,7 @@ export function PlaygroundShell() {
 				</main>
 
 				<SidePanel
+					phone={phone}
 					side="right"
 					label="Scores and results"
 					open={metricsPanelOpen}
@@ -388,7 +401,7 @@ export function PlaygroundShell() {
 									tabIndex={rightPanelTab === tab.id ? 0 : -1}
 									onClick={() => setRightPanelTab(tab.id)}
 									className={[
-										"px-3 py-2 text-xs transition-colors",
+										"focus-inside px-3 py-2 text-xs transition-colors",
 										rightPanelTab === tab.id
 											? "text-slate-200 border-b-2 border-blue-500"
 											: "text-slate-400 hover:text-slate-200",
@@ -405,7 +418,7 @@ export function PlaygroundShell() {
 							aria-labelledby={`tab-${rightPanelTab}`}
 							tabIndex={0}
 							// On a short screen the drawer scrolls instead of squeezing this away.
-							className="flex-1 min-h-72 flex flex-col overflow-y-auto"
+							className="focus-inside flex-1 min-h-72 flex flex-col overflow-y-auto"
 						>
 							{!fits && rightPanelTab !== "prune" && (
 								<p className="p-3 text-xs text-amber-300">{CHANGED}</p>
@@ -440,7 +453,7 @@ export function PlaygroundShell() {
 				</p>
 			</footer>
 
-			<TutorialOverlay />
+			<TutorialOverlay opener={tutorialOpener} />
 		</div>
 	);
 }
