@@ -101,7 +101,8 @@ export interface TrainingUpdate {
 	epoch: number;
 	batch: number;
 	totalBatches: number;
-	trainLoss: number;
+	trainLoss: number; // error only: the penalty is taken out
+	penalty: number; // what L1 or L2 added to the loss, 0 when the menu is None
 	trainAccuracy: number;
 	valLoss: number | null; // null during batch updates (only on epoch end)
 	valAccuracy: number | null;
@@ -152,6 +153,7 @@ export interface NetworkLayoutNode {
 export interface MetricsHistoryPoint {
 	epoch: number;
 	trainLoss: number;
+	penalty?: number;
 	trainAccuracy: number;
 	valLoss: number;
 	valAccuracy: number;

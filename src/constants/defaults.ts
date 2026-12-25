@@ -7,7 +7,7 @@ export const DEFAULT_TRAINING_CONFIG: TrainingConfig = {
 	epochs: 5,
 	validationSplit: 0.2,
 	regularization: "none",
-	regularizationRate: 0.0001,
+	regularizationRate: 0.001,
 	seed: 1,
 };
 
