@@ -24,7 +24,6 @@ test("trains on drawn digits with the network blocked after load", async ({
 
 	const drawn = number(await page.getByTestId("drawn-score").textContent());
 	const real = number(await page.getByTestId("real-score").textContent());
-	console.log(`scores drawn=${drawn} real=${real}`);
 	expect(drawn).toBeGreaterThan(90);
 	expect(real).toBeGreaterThan(50);
 	expect(requests.filter((u) => /datasets|\.bin|idx|mnist/i.test(u))).toEqual(
@@ -33,5 +32,9 @@ test("trains on drawn digits with the network blocked after load", async ({
 
 	await page.getByRole("button", { name: "Final score" }).click();
 	await expect(page.getByTestId("sealed-score")).toContainText(/\d+\.\d%/);
-	console.log(await page.getByTestId("sealed-score").textContent());
+
+	// A new run takes the old network's scores down at once.
+	await page.getByRole("button", { name: "Train", exact: true }).click();
+	await expect(page.getByTestId("sealed-score")).toContainText("not scored");
+	await expect(page.getByTestId("real-score")).toContainText("–");
 });

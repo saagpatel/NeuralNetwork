@@ -5,6 +5,7 @@ import { useRef } from "react";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { validateArchitecture } from "@/lib/architecture-validator";
+import { saveBestReal } from "@/lib/best-real";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
@@ -73,11 +74,10 @@ export function TrainingControls() {
 	onCompleteRef.current = (metrics: FinalMetrics) => {
 		const store = useTrainingStore.getState();
 		store.setStatus("complete");
-		store.setSealedScore(null);
 		const { realScore, bestReal } = store;
 		if (realScore !== null && (bestReal === null || realScore > bestReal)) {
 			store.setBestReal(realScore);
-			localStorage.setItem("nnp-best-real", String(realScore));
+			saveBestReal(realScore);
 		}
 		store.setTestMetrics({
 			loss: metrics.testLoss,
@@ -100,6 +100,9 @@ export function TrainingControls() {
 
 			const { api } = getTrainingWorker();
 			useTrainingStore.getState().setStatus("loading");
+			// The old scores belong to the network this run replaces.
+			useTrainingStore.getState().setScores(null, null);
+			useTrainingStore.getState().setSealedScore(null);
 
 			const config = overfittingMode
 				? { ...trainingConfig, maxTrainSamples: 500, epochs: 50 }

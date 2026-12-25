@@ -54,6 +54,7 @@ function buildLayer(
 
 		case "dropout":
 			return tf.layers.dropout({
+				// No seed: TF.js would then block the same inputs in every batch.
 				rate: config.rate,
 				...shapeArgs,
 			});

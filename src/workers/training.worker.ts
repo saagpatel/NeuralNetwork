@@ -128,12 +128,12 @@ const worker: TrainingWorkerAPI = {
 			const pixelsPerImage = inputShape.reduce((a, b) => a * b, 1);
 
 			// Overfitting demo: slice training set if maxTrainSamples is set
-			let trainSize = meta.trainSize;
+			let trainSize = meta.trainSize; // at least 2 below: one to fit, one to validate
 			if (
 				trainingConfig.maxTrainSamples !== undefined &&
 				trainingConfig.maxTrainSamples < trainSize
 			) {
-				trainSize = trainingConfig.maxTrainSamples;
+				trainSize = Math.max(2, trainingConfig.maxTrainSamples);
 				trainImages = trainImages.slice(0, trainSize * pixelsPerImage);
 				trainLabels = trainLabels.slice(0, trainSize);
 			}
@@ -177,7 +177,7 @@ const worker: TrainingWorkerAPI = {
 			const drawnSet = { images: testImages, labels: testLabels };
 
 			// Hold out the last part for validation, then shuffle the rest each
-			// epoch from the seed so two runs with one seed can be compared.
+			// epoch from the seed so runs can be compared. Dropout stays random.
 			const fitCount = Math.floor(
 				trainSize * (1 - trainingConfig.validationSplit),
 			);

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_TRAINING_CONFIG } from "@/constants/defaults";
+import type { TrainingConfig } from "@/types";
 import { buildDrawnDataset } from "./drawn-dataset";
 import { hashBytes } from "./drawn-digits";
 import { loadDataset } from "./dataset-loader";
@@ -29,32 +30,18 @@ describe("Drawn here dataset", () => {
 		}
 	});
 
-	it("gives the same digits for the same seed and new ones for a new seed", () => {
-		const a = hashOf(
-			buildDrawnDataset({ ...DEFAULT_TRAINING_CONFIG, seed: 3 }).trainImages,
+	const drawnWith = (change: Partial<TrainingConfig>) =>
+		hashOf(
+			buildDrawnDataset({ ...DEFAULT_TRAINING_CONFIG, ...change }).trainImages,
 		);
-		expect(
-			hashOf(
-				buildDrawnDataset({ ...DEFAULT_TRAINING_CONFIG, seed: 3 }).trainImages,
-			),
-		).toBe(a);
-		expect(
-			hashOf(
-				buildDrawnDataset({ ...DEFAULT_TRAINING_CONFIG, seed: 4 }).trainImages,
-			),
-		).not.toBe(a);
-	});
 
-	it("changes the training set with wobble, slant and thickness", () => {
-		const base = hashOf(buildDrawnDataset(DEFAULT_TRAINING_CONFIG).trainImages);
-		for (const change of [
-			{ wobble: 0.1 },
-			{ slant: -0.2 },
-			{ thickness: 1.4 },
-		]) {
-			const set = buildDrawnDataset({ ...DEFAULT_TRAINING_CONFIG, ...change });
-			expect(hashOf(set.trainImages)).not.toBe(base);
-		}
+	it("changes the digits with the seed and the pen, and only then", () => {
+		const base = drawnWith({});
+		expect(drawnWith({})).toBe(base);
+		expect(drawnWith({ seed: 4 })).not.toBe(base);
+		expect(drawnWith({ wobble: 0.1 })).not.toBe(base);
+		expect(drawnWith({ slant: -0.2 })).not.toBe(base);
+		expect(drawnWith({ thickness: 1.4 })).not.toBe(base);
 	});
 
 	it("never trains or tests on a real digit", () => {
