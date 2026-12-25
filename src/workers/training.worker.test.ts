@@ -264,6 +264,7 @@ describe("training worker", { timeout: 30_000 }, () => {
 		hold.checkGraphics = gone;
 		await expect(worker.scoreSealed()).rejects.toThrow("lost");
 		await expect(worker.pruneScores([0])).rejects.toThrow("lost");
+		await expect(worker.getActivationsBatch([0])).rejects.toThrow("lost");
 		const early = run();
 		await early.done;
 		expect(early.updates.every((u) => u.valLoss === null)).toBe(true);

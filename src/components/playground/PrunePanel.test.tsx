@@ -107,6 +107,13 @@ describe("the three-way comparison", () => {
 		expect(first[1].epochs).toBe(5);
 		for (const other of others) expect(other).toEqual(first);
 		expect(store().trainingConfig.regularization).toBe("l2");
+		act(() => store().updateTrainingConfig({ epochs: 5 }));
+		act(() => {
+			useArchitectureStore.getState().applyPreset("simple-dense");
+			useUIStore.getState().toggleOverfittingMode();
+		});
+		expect(lines()).toBe(3);
+		expect(screen.queryByText(/to add its line/)).toBeNull();
 		expect(store().comparing).toBeNull();
 	});
 
@@ -186,7 +193,10 @@ describe("prune curves", () => {
 	}
 
 	it("share a chart only when nothing but the kind differs", async () => {
+		const hint = () => screen.queryByText(/to add its line/);
+		expect(hint()).toBeNull();
 		await curve();
+		expect(hint()).not.toBeNull();
 		act(() => store().updateTrainingConfig({ regularization: "l1" }));
 		expect(lines()).toBe(1);
 		await curve();
@@ -273,6 +283,8 @@ describe("the prune slider", () => {
 		await score(2, 40);
 		expect(readout()).toContain("Real score 40.0%");
 		expect(asked()).toHaveLength(2);
+		await press("Train");
+		expect(slider().value).toBe("0");
 	});
 
 	it("starts at 0 in a new run, which drops readings and errors of the old", async () => {
@@ -304,6 +316,32 @@ describe("the prune slider", () => {
 		expect(screen.queryByRole("alert")).toBeNull();
 		await score(2, 60);
 		expect(readout()).toContain("Real score 60.0%");
+	});
+
+	it("keeps its own place and reading while the chart is still being scored", async () => {
+		await press("Train");
+		await endRun(1);
+		await move(0.5);
+		await score(1); // the chart's points, the first of them for 0
+		expect(store().pruned).toBeNull();
+		await score(2, 50);
+		expect(readout()).toContain("Real score 50.0%");
+
+		// A chart that fails later leaves the good reading where it is.
+		await press("Train");
+		await endRun(2);
+		await move(0.5);
+		await score(4, 51);
+		await act(async () => scorings[3].fail());
+		expect(screen.getByRole("alert").textContent).toContain("no memory");
+		expect(readout()).toContain("Real score 51.0%");
+	});
+
+	it("says so when a fresh worker does not know the network", async () => {
+		api.pruneScores.mockResolvedValueOnce(null);
+		await move(0.5);
+		expect(screen.getByRole("alert").textContent).toContain("is gone");
+		expect(readout()).toBe("Train on Drawn here to use the slider.");
 	});
 
 	it("waits for a run when the network is another one, and says why", async () => {
