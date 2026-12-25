@@ -64,37 +64,26 @@ const NO_RESULTS = {
 	currentEpoch: 0,
 	currentBatch: 0,
 	totalBatches: 0,
-	metricsHistory: [],
-	testMetrics: null,
-	latestWeights: [],
-	latestConfusionMatrix: null,
-	errorMessage: null,
-	datasetLoadProgress: 0,
-	drawnScore: null,
-	realScore: null,
-	sealedScore: null,
-};
-
-const INITIAL_STATE = {
-	status: "idle" as TrainingStatus,
-	runId: 0,
-	runDataset: null as DatasetId | null,
-	currentEpoch: 0,
-	currentBatch: 0,
-	totalBatches: 0,
 	metricsHistory: [] as MetricsHistoryPoint[],
 	testMetrics: null as { loss: number; accuracy: number } | null,
-	totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
 	latestWeights: [] as WeightSnapshot[],
 	latestConfusionMatrix: null as number[][] | null,
 	errorMessage: null,
-	datasetId: DEFAULT_DATASET_ID as DatasetId,
-	trainingConfig: DEFAULT_TRAINING_CONFIG,
 	datasetLoadProgress: 0,
 	drawnScore: null as number | null,
 	realScore: null as number | null,
-	bestReal: null as number | null,
 	sealedScore: null as number | null,
+};
+
+const INITIAL_STATE = {
+	...NO_RESULTS,
+	status: "idle" as TrainingStatus,
+	runId: 0,
+	runDataset: null as DatasetId | null,
+	totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
+	datasetId: DEFAULT_DATASET_ID as DatasetId,
+	trainingConfig: DEFAULT_TRAINING_CONFIG,
+	bestReal: null as number | null,
 };
 
 export const useTrainingStore = create<TrainingStore>()(

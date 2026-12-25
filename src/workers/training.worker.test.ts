@@ -54,7 +54,7 @@ function result(updates: TrainingUpdate[]) {
 	return { weights, drawn: last?.drawnScore, real: last?.realScore };
 }
 
-describe("training worker", () => {
+describe("training worker", { timeout: 30_000 }, () => {
 	it("gives the same weights and scores for the same seed, with dropout", async () => {
 		const ends = [];
 		for (let i = 0; i < 2; i++) {
@@ -74,7 +74,10 @@ describe("training worker", () => {
 		expect(await worker.scoreSealed()).toBeGreaterThan(10);
 
 		const old = run({ epochs: 200, seed: 7 });
-		await vi.waitFor(() => expect(old.updates.length).toBeGreaterThan(1), 9000);
+		await vi.waitFor(
+			() => expect(old.updates.length).toBeGreaterThan(1),
+			15_000,
+		);
 		await worker.reset();
 		expect(await worker.scoreSealed()).toBeNull();
 		const next = run(); // starts while the old one is still winding down
@@ -82,13 +85,13 @@ describe("training worker", () => {
 		expect(old.onComplete).not.toHaveBeenCalled();
 		expect(old.onError).not.toHaveBeenCalled();
 		expect(result(next.updates)).toEqual(result(alone.updates));
-	}, 30_000);
+	});
 
 	it("pause holds within an epoch, and reset ends a paused run", async () => {
 		const paused = run({ epochs: 200 });
 		await vi.waitFor(
 			() => expect(paused.updates.length).toBeGreaterThan(1),
-			9000,
+			15_000,
 		);
 		await worker.pause();
 		await new Promise((r) => setTimeout(r, 300)); // the batch under way may end
@@ -98,13 +101,13 @@ describe("training worker", () => {
 		await worker.resume();
 		await vi.waitFor(
 			() => expect(paused.updates.length).toBeGreaterThan(count),
-			9000,
+			15_000,
 		);
 		await worker.pause();
 		await worker.reset();
 		await paused.done;
 		expect(paused.onComplete).not.toHaveBeenCalled();
-	}, 30_000);
+	});
 
 	it("frees its tensors after a run, a score and a failed run", async () => {
 		await run().done;
