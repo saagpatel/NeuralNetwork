@@ -51,9 +51,22 @@ describe("real digit packs", () => {
 		expect(hashBytes(realImages(sealed))).toBe("afe94283");
 	});
 
-	it("fits real digits to a 20 pixel box centered by mass", () => {
-		for (let i = 0; i < 100; i++) {
-			const img = fitBitmap(visible.bits, i);
+	it("fits every real digit to 20 or 21 pixels, centered by mass", () => {
+		for (let i = 0; i < visible.count + sealed.count; i++) {
+			const img =
+				i < visible.count
+					? fitBitmap(visible.bits, i)
+					: fitBitmap(sealed.bits, i - visible.count);
+			const at = (f: (k: number) => number) =>
+				Array.from(img.keys())
+					.filter((k) => img[k] > 0)
+					.map(f);
+			const side = (s: number[]) => Math.max(...s) - Math.min(...s) + 1;
+			const longest = Math.max(
+				side(at((k) => k % 28)),
+				side(at((k) => Math.floor(k / 28))),
+			);
+			expect([20, 21]).toContain(longest);
 			let mass = 0;
 			let sx = 0;
 			let sy = 0;

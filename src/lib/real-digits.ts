@@ -46,7 +46,8 @@ function bitAt(bits: Uint8Array, base: number, x: number, y: number): number {
 
 /**
  * Fit one 32 by 32 bitmap to 28 by 28 the way the drawn digits are fitted:
- * ink in a 20 pixel box, aspect kept, center of mass in the middle.
+ * ink 20 pixels on its longest side (21 where it falls between two pixels),
+ * aspect kept, center of mass in the middle.
  * Returns 0..255 ink values.
  */
 export function fitBitmap(bits: Uint8Array, index: number): Uint8Array {
