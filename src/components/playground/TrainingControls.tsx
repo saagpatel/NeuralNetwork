@@ -1,25 +1,16 @@
 "use client";
 
-import * as Comlink from "comlink";
-import { useRef } from "react";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { validateArchitecture } from "@/lib/architecture-validator";
+import { startTraining } from "@/lib/run-training";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
-import type { TrainingUpdate } from "@/types";
 import {
 	getTrainingWorker,
 	terminateTrainingWorker,
 } from "@/workers/training.api";
-
-interface FinalMetrics {
-	trainLoss: number;
-	trainAccuracy: number;
-	testLoss: number;
-	testAccuracy: number;
-}
 
 export function TrainingControls() {
 	const status = useTrainingStore((s) => s.status);
@@ -37,98 +28,9 @@ export function TrainingControls() {
 	const layers = useArchitectureStore((s) => s.layers);
 	const inputShape = useArchitectureStore((s) => s.inputShape);
 
-	// Keep callbacks in stable refs so Comlink proxies don't get GC'd
-	const onUpdateRef = useRef<(update: TrainingUpdate) => void>(() => undefined);
-	const onCompleteRef = useRef<(metrics: FinalMetrics) => void>(
-		() => undefined,
-	);
-	const onErrorRef = useRef<(msg: string) => void>(() => undefined);
-	const onLoadProgressRef = useRef<(progress: number) => void>(() => undefined);
-
-	onUpdateRef.current = (update: TrainingUpdate) => {
-		const store = useTrainingStore.getState();
-		store.setStatus("training");
-		store.setProgress(update.epoch, update.batch, update.totalBatches);
-		if (update.weightSnapshots.length > 0) {
-			store.setWeights(update.weightSnapshots);
-		}
-		// Append metrics only on epoch-end (valLoss non-null)
-		if (update.valLoss !== null) {
-			store.appendMetrics({
-				epoch: update.epoch,
-				trainLoss: update.trainLoss,
-				trainAccuracy: update.trainAccuracy,
-				valLoss: update.valLoss,
-				valAccuracy: update.valAccuracy ?? 0,
-			});
-		}
-		if (update.drawnScore !== undefined) {
-			store.setScores(update.drawnScore, update.realScore ?? null);
-		}
-		if (update.confusionMatrix) {
-			store.setConfusionMatrix(update.confusionMatrix);
-		}
-	};
-
-	onCompleteRef.current = (metrics: FinalMetrics) => {
-		const store = useTrainingStore.getState();
-		store.setStatus("complete");
-		store.setSealedScore(null);
-		const { realScore, bestReal } = store;
-		if (realScore !== null && (bestReal === null || realScore > bestReal)) {
-			store.setBestReal(realScore);
-			localStorage.setItem("nnp-best-real", String(realScore));
-		}
-		store.setTestMetrics({
-			loss: metrics.testLoss,
-			accuracy: metrics.testAccuracy,
-		});
-	};
-
-	onErrorRef.current = (msg: string) => {
-		useTrainingStore.getState().setError(msg);
-	};
-
-	onLoadProgressRef.current = (progress: number) => {
-		useTrainingStore.getState().setDatasetLoadProgress(progress);
-	};
-
 	async function handlePlayPause() {
 		if (status === "idle" || status === "complete" || status === "error") {
-			const errors = validateArchitecture(layers, inputShape);
-			if (errors.some((e) => e.severity === "error")) return;
-
-			const { api } = getTrainingWorker();
-			useTrainingStore.getState().setStatus("loading");
-
-			const config = overfittingMode
-				? { ...trainingConfig, maxTrainSamples: 500, epochs: 50 }
-				: trainingConfig;
-			useTrainingStore.getState().setTotalEpochs(config.epochs);
-
-			try {
-				await api.start(
-					{ layers, inputShape },
-					config,
-					datasetId,
-					snapshotEveryNBatches,
-					Comlink.proxy(async (u: TrainingUpdate) => {
-						onUpdateRef.current(u);
-					}),
-					Comlink.proxy(async (m: FinalMetrics) => {
-						onCompleteRef.current(m);
-					}),
-					Comlink.proxy(async (msg: string) => {
-						onErrorRef.current(msg);
-					}),
-					Comlink.proxy(async (p: number) => {
-						onLoadProgressRef.current(p);
-					}),
-				);
-			} catch (err) {
-				const msg = err instanceof Error ? err.message : String(err);
-				useTrainingStore.getState().setError(msg);
-			}
+			await startTraining();
 		} else if (status === "training") {
 			const { api } = getTrainingWorker();
 			await api.pause();

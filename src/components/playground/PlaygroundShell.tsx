@@ -18,6 +18,7 @@ import { HyperparamPanel } from "./HyperparamPanel";
 import { LossCurveChart } from "./LossCurveChart";
 import { NetworkArchitect } from "./NetworkArchitect";
 import { NetworkCanvas } from "./NetworkCanvas";
+import { PrunePanel } from "./PrunePanel";
 import { ScorePanel } from "./ScorePanel";
 import { SharedConfigHydrator } from "./SharedConfigHydrator";
 import { TrainingControls } from "./TrainingControls";
@@ -59,6 +60,7 @@ export function PlaygroundShell() {
 		{ id: "loss", label: "Loss" },
 		{ id: "confusion", label: "Confusion" },
 		{ id: "activations", label: "Activations" },
+		{ id: "prune", label: "Prune" },
 	];
 
 	// On a phone, start with both side panels closed so the network shows.
@@ -353,6 +355,7 @@ export function PlaygroundShell() {
 							{rightPanelTab === "loss" && <LossCurveChart />}
 							{rightPanelTab === "confusion" && <ConfusionMatrix />}
 							{rightPanelTab === "activations" && <ActivationViewer />}
+							{rightPanelTab === "prune" && <PrunePanel />}
 						</div>
 					</div>
 				</aside>

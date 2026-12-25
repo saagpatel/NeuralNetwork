@@ -6,6 +6,8 @@ import type {
 	TrainingConfig,
 } from "@/types";
 
+type Penalty = ReturnType<typeof tf.regularizers.l1>;
+
 /**
  * Build a tf.layers.Layer from a LayerConfig.
  * The first layer in the network receives inputShape via the config.
@@ -14,6 +16,7 @@ function buildLayer(
 	config: LayerConfig,
 	inputShape?: number[],
 	seed?: number,
+	penalty?: Penalty,
 ): tf.layers.Layer {
 	const shapeArgs = inputShape ? { inputShape } : {};
 	// Same distribution as the TF.js default, but repeatable when a seed is given.
@@ -21,6 +24,8 @@ function buildLayer(
 		seed === undefined
 			? {}
 			: { kernelInitializer: tf.initializers.glorotNormal({ seed }) };
+	// With no penalty there is no kernelRegularizer key, so the layer is exactly as before.
+	const kernelPenalty = penalty ? { kernelRegularizer: penalty } : {};
 
 	switch (config.type) {
 		case "dense":
@@ -28,6 +33,7 @@ function buildLayer(
 				units: config.units,
 				activation: config.activation,
 				...init,
+				...kernelPenalty,
 				...shapeArgs,
 			});
 
@@ -39,6 +45,7 @@ function buildLayer(
 				activation: config.activation,
 				padding: config.padding,
 				...init,
+				...kernelPenalty,
 				...shapeArgs,
 			});
 
@@ -79,6 +86,63 @@ function buildOptimizer(
 	}
 }
 
+function buildPenalty(training: TrainingConfig): Penalty | undefined {
+	const rate = training.regularizationRate;
+	if (training.regularization === "l1") return tf.regularizers.l1({ l1: rate });
+	if (training.regularization === "l2") return tf.regularizers.l2({ l2: rate });
+	return undefined;
+}
+
+/**
+ * The penalty the optimizer is adding to the training loss right now:
+ * rate times the sum of |w| (L1) or w squared (L2) over dense and convolution
+ * kernels. Biases carry no penalty. Zero when the menu is None.
+ */
+export function penaltyOf(
+	model: tf.LayersModel,
+	training: TrainingConfig,
+): number {
+	if (training.regularization === "none") return 0;
+	return tf.tidy(() => {
+		let sum = tf.scalar(0);
+		for (const layer of model.layers) {
+			if (!["Dense", "Conv2D"].includes(layer.getClassName())) continue;
+			const kernel = layer.getWeights()[0];
+			sum = sum.add(
+				(training.regularization === "l1"
+					? kernel.abs()
+					: kernel.square()
+				).sum(),
+			);
+		}
+		return sum.mul(training.regularizationRate).dataSync()[0];
+	});
+}
+
+/**
+ * Follows the penalty through an epoch. The loss TF.js reports includes the
+ * penalty of the weights each batch started with, so call `afterBatch` once per
+ * batch and subtract what it returns (or `average` for the epoch).
+ */
+export function penaltyTracker(
+	model: tf.LayersModel,
+	training: TrainingConfig,
+) {
+	let now = penaltyOf(model, training);
+	let sum = 0;
+	let batches = 0;
+	return {
+		afterBatch(): number {
+			const used = now;
+			sum += used;
+			batches++;
+			now = penaltyOf(model, training);
+			return used;
+		},
+		average: () => (batches > 0 ? sum / batches : 0),
+	};
+}
+
 /**
  * Compile a NetworkConfig + TrainingConfig into a ready-to-train tf.Sequential model.
  */
@@ -87,12 +151,13 @@ export function compileModel(
 	trainingConfig: TrainingConfig,
 ): tf.Sequential {
 	const model = tf.sequential();
+	const penalty = buildPenalty(trainingConfig);
 
 	networkConfig.layers.forEach((layerConfig, i) => {
 		const inputShape = i === 0 ? networkConfig.inputShape : undefined;
 		const seed =
 			trainingConfig.seed === undefined ? undefined : trainingConfig.seed + i;
-		model.add(buildLayer(layerConfig, inputShape, seed));
+		model.add(buildLayer(layerConfig, inputShape, seed, penalty));
 	});
 
 	const optimizer = buildOptimizer(

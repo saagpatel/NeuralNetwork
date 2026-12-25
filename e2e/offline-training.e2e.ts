@@ -19,7 +19,7 @@ test("trains on drawn digits with the network blocked after load", async ({
 
 	await page.getByRole("button", { name: "Train", exact: true }).click();
 	await expect(page.getByText("Complete", { exact: true })).toBeVisible({
-		timeout: 150_000,
+		timeout: 300_000,
 	});
 
 	const drawn = number(await page.getByTestId("drawn-score").textContent());

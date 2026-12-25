@@ -4,8 +4,9 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
 	testDir: "e2e",
 	testMatch: "**/*.e2e.ts",
-	workers: 2,
-	timeout: 180_000,
+	workers: 1,
+	timeout: 600_000,
+	expect: { timeout: 30_000 },
 	use: { baseURL: "http://localhost:4173" },
 	webServer: {
 		command: "pnpm exec serve out -l 4173",

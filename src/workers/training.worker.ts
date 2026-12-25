@@ -6,7 +6,8 @@ import { buildActivationModel } from "@/lib/activation-extractor";
 import { initTFBackend } from "@/lib/backend-selector";
 import { loadDataset } from "@/lib/dataset-loader";
 import { makeRng, mixSeed } from "@/lib/drawn-digits";
-import { compileModel } from "@/lib/model-compiler";
+import { compileModel, penaltyTracker } from "@/lib/model-compiler";
+import { pruneSnapshots } from "@/lib/prune";
 import { SEALED_PACK } from "@/lib/real-digits-sealed";
 import { VISIBLE_PACK } from "@/lib/real-digits-visible";
 import { accuracyPercent, scoringSet } from "@/lib/scoring";
@@ -15,8 +16,10 @@ import type {
 	DatasetId,
 	LayerActivation,
 	NetworkConfig,
+	PruneReading,
 	TrainingConfig,
 	TrainingUpdate,
+	WeightSnapshot,
 } from "@/types";
 
 interface TrainingWorkerAPI {
@@ -37,6 +40,7 @@ interface TrainingWorkerAPI {
 	getActivationsBatch(sampleIndices: number[]): Promise<LayerActivation[][]>;
 	getTestSamples(n: number): Promise<{ xs: number[][][]; ys: number[] }>;
 	scoreSealed(): Promise<number | null>;
+	pruneScores(fractions: number[]): Promise<PruneReading[] | null>;
 }
 
 interface FinalMetrics {
@@ -59,12 +63,16 @@ const state = {
 	scored: false,
 };
 
+// One prune evaluation at a time: each waits for the one before it.
+let pruneQueue: Promise<unknown> = Promise.resolve();
+
 /** Rebuild the trained network from the weights kept after training. */
-function rebuildModel(): tf.Sequential | null {
-	if (!state.networkConfig || !state.trainingConfig || !state.weightSnapshots)
-		return null;
+function rebuildModel(
+	snapshots: WeightSnapshot[] | null = state.weightSnapshots,
+): tf.Sequential | null {
+	if (!state.networkConfig || !state.trainingConfig || !snapshots) return null;
 	const model = compileModel(state.networkConfig, state.trainingConfig);
-	const byLayer = new Map(state.weightSnapshots.map((s) => [s.layerIndex, s]));
+	const byLayer = new Map(snapshots.map((s) => [s.layerIndex, s]));
 	for (const [layerIndex, layer] of model.layers.entries()) {
 		const snapshot = byLayer.get(layerIndex);
 		if (!snapshot) continue;
@@ -212,6 +220,9 @@ const worker: TrainingWorkerAPI = {
 				if (state.isStopped) break;
 
 				let batchCount = 0;
+				// The optimizer adds the penalty to the training loss. Track it so the
+				// error can be reported without it.
+				const penalties = penaltyTracker(model, trainingConfig);
 
 				const rng = makeRng(mixSeed(trainingConfig.seed ?? 1, epoch));
 				const order = Array.from({ length: fitCount }, (_, i) => i);
@@ -232,13 +243,15 @@ const worker: TrainingWorkerAPI = {
 					callbacks: {
 						onBatchEnd: async (batch, logs) => {
 							batchCount++;
+							const penaltyUsed = penalties.afterBatch();
 							if (batchCount % snapshotEveryNBatches === 0) {
 								const snapshots = extractWeights(model!);
 								onUpdate({
 									epoch,
 									batch,
 									totalBatches: batchesPerEpoch,
-									trainLoss: logs?.["loss"] ?? 0,
+									trainLoss: (logs?.["loss"] ?? 0) - penaltyUsed,
+									penalty: penaltyUsed,
 									trainAccuracy: logs?.["acc"] ?? logs?.["accuracy"] ?? 0,
 									valLoss: null,
 									valAccuracy: null,
@@ -249,6 +262,8 @@ const worker: TrainingWorkerAPI = {
 							}
 						},
 						onEpochEnd: async (_epoch, logs) => {
+							// Average penalty over the epoch, as the loss is averaged.
+							const penalty = penalties.average();
 							const snapshots = extractWeights(model!);
 
 							// Confusion matrix on test subset at epoch end
@@ -287,7 +302,8 @@ const worker: TrainingWorkerAPI = {
 								epoch,
 								batch: batchesPerEpoch,
 								totalBatches: batchesPerEpoch,
-								trainLoss: logs?.["loss"] ?? 0,
+								trainLoss: (logs?.["loss"] ?? 0) - penalty,
+								penalty,
 								trainAccuracy: logs?.["acc"] ?? logs?.["accuracy"] ?? 0,
 								valLoss: logs?.["val_loss"] ?? null,
 								valAccuracy:
@@ -461,6 +477,34 @@ const worker: TrainingWorkerAPI = {
 		} finally {
 			model.dispose();
 		}
+	},
+
+	/** Real score of the trained network with its weakest kernel weights cut. */
+	pruneScores(fractions: number[]): Promise<PruneReading[] | null> {
+		const run = async () => {
+			if (!state.scored || !state.inputShape || !state.weightSnapshots)
+				return null;
+			const real = scoringSet("visible", VISIBLE_PACK);
+			const results: PruneReading[] = [];
+			for (const fraction of fractions) {
+				const { snapshots, kept, total } = pruneSnapshots(
+					state.weightSnapshots,
+					fraction,
+				);
+				const model = rebuildModel(snapshots);
+				if (!model) return null;
+				try {
+					const score = accuracyPercent(model, real, state.inputShape);
+					results.push({ fraction, score, kept, total });
+				} finally {
+					model.dispose();
+				}
+			}
+			return results;
+		};
+		const next = pruneQueue.then(run, run);
+		pruneQueue = next.catch(() => undefined);
+		return next;
 	},
 
 	async getTestSamples(n: number): Promise<{ xs: number[][][]; ys: number[] }> {

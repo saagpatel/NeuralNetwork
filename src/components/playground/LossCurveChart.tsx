@@ -47,11 +47,14 @@ async function renderChart(
 		])
 		.range([0, innerW]);
 
+	// With L1 or L2 the chart keeps error and penalty on separate lines.
+	const hasPenalty = data.some((d) => (d.penalty ?? 0) > 0);
 	const maxLoss =
 		data.length > 0
 			? Math.max(
 					d3.max(data, (d) => d.trainLoss) ?? 1,
 					d3.max(data, (d) => d.valLoss) ?? 1,
+					d3.max(data, (d) => d.penalty ?? 0) ?? 0,
 				)
 			: 1;
 
@@ -132,6 +135,12 @@ async function renderChart(
 		.y((d) => yLoss(d.valLoss))
 		.curve(d3.curveMonotoneX);
 
+	const linePenalty = d3
+		.line<MetricsHistoryPoint>()
+		.x((d) => xScale(d.epoch))
+		.y((d) => yLoss(d.penalty ?? 0))
+		.curve(d3.curveMonotoneX);
+
 	const lineTrainAcc = d3
 		.line<MetricsHistoryPoint>()
 		.x((d) => xScale(d.epoch))
@@ -162,6 +171,15 @@ async function renderChart(
 		},
 		{ key: "val-acc", line: lineValAcc, stroke: "#86efac", dash: "5,3" },
 	];
+	g.selectAll("path.penalty").remove();
+	if (hasPenalty) {
+		lines.push({
+			key: "penalty",
+			line: linePenalty,
+			stroke: "#f59e0b",
+			dash: "2,3",
+		});
+	}
 
 	for (const spec of lines) {
 		g.selectAll<SVGPathElement, unknown>(`path.${spec.key}`)
@@ -230,18 +248,28 @@ async function renderChart(
 	// Legend
 	type LegendItem = { label: string; stroke: string; dash: string };
 	const legend: LegendItem[] = [
-		{ label: "Train loss", stroke: "#3b82f6", dash: "none" },
-		{ label: "Val loss", stroke: "#93c5fd", dash: "5,3" },
+		{
+			label: hasPenalty ? "Train error" : "Train loss",
+			stroke: "#3b82f6",
+			dash: "none",
+		},
+		{
+			label: hasPenalty ? "Val error" : "Val loss",
+			stroke: "#93c5fd",
+			dash: "5,3",
+		},
 		{ label: "Train acc", stroke: "#22c55e", dash: "none" },
 		{ label: "Val acc", stroke: "#86efac", dash: "5,3" },
 	];
+	if (hasPenalty)
+		legend.push({ label: "Penalty", stroke: "#f59e0b", dash: "2,3" });
 
 	const legendG = g
 		.selectAll<SVGGElement, unknown>("g.legend")
 		.data([null])
 		.join("g")
 		.attr("class", "legend")
-		.attr("transform", `translate(${innerW - 72}, 4)`);
+		.attr("transform", `translate(${innerW - 72}, ${innerH * 0.4})`);
 
 	const legendItems = legendG
 		.selectAll<SVGGElement, LegendItem>("g.legend-item")
@@ -337,6 +365,7 @@ async function renderChart(
 				`E${pt.epoch}`,
 				`TL ${pt.trainLoss.toFixed(3)}`,
 				`VL ${pt.valLoss.toFixed(3)}`,
+				...(hasPenalty ? [`P  ${(pt.penalty ?? 0).toFixed(3)}`] : []),
 				`TA ${(pt.trainAccuracy * 100).toFixed(1)}%`,
 				`VA ${(pt.valAccuracy * 100).toFixed(1)}%`,
 			];

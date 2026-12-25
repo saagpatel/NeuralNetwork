@@ -7,6 +7,9 @@ import {
 import type {
 	DatasetId,
 	MetricsHistoryPoint,
+	PruneCurve,
+	PruneReading,
+	RegularizationType,
 	TrainingConfig,
 	WeightSnapshot,
 } from "@/types";
@@ -37,6 +40,9 @@ interface TrainingStore {
 	realScore: number | null; // percent right on the 1,000 visible real digits
 	bestReal: number | null; // best real score of earlier runs, kept in this browser
 	sealedScore: number | null; // percent right on the sealed set, on request
+	pruneFraction: number; // 0 to 0.995 of the kernel weights cut
+	pruned: PruneReading | null; // what the network does at that pruning
+	pruneCurves: Partial<Record<RegularizationType, PruneCurve>>; // last run of each kind
 
 	setStatus(status: TrainingStatus): void;
 	setProgress(epoch: number, batch: number, totalBatches: number): void;
@@ -54,6 +60,9 @@ interface TrainingStore {
 	setScores(drawn: number | null, real: number | null): void;
 	setBestReal(best: number | null): void;
 	setSealedScore(score: number | null): void;
+	setPruneFraction(fraction: number): void;
+	setPruned(reading: PruneReading | null): void;
+	setPruneCurve(kind: RegularizationType, curve: PruneCurve): void;
 	reset(): void;
 }
 
@@ -75,6 +84,9 @@ const INITIAL_STATE = {
 	realScore: null as number | null,
 	bestReal: null as number | null,
 	sealedScore: null as number | null,
+	pruneFraction: 0,
+	pruned: null as PruneReading | null,
+	pruneCurves: {} as Partial<Record<RegularizationType, PruneCurve>>,
 };
 
 export const useTrainingStore = create<TrainingStore>()(
@@ -160,6 +172,22 @@ export const useTrainingStore = create<TrainingStore>()(
 				set({ sealedScore }, false, "setSealedScore");
 			},
 
+			setPruneFraction(pruneFraction) {
+				set({ pruneFraction }, false, "setPruneFraction");
+			},
+
+			setPruned(pruned) {
+				set({ pruned }, false, "setPruned");
+			},
+
+			setPruneCurve(kind, curve) {
+				set(
+					(state) => ({ pruneCurves: { ...state.pruneCurves, [kind]: curve } }),
+					false,
+					"setPruneCurve",
+				);
+			},
+
 			reset() {
 				set(
 					{
@@ -176,6 +204,8 @@ export const useTrainingStore = create<TrainingStore>()(
 						drawnScore: null,
 						realScore: null,
 						sealedScore: null,
+						pruneFraction: 0,
+						pruned: null,
 					},
 					false,
 					"reset",

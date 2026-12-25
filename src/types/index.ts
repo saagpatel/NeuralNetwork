@@ -101,7 +101,8 @@ export interface TrainingUpdate {
 	epoch: number;
 	batch: number;
 	totalBatches: number;
-	trainLoss: number;
+	trainLoss: number; // error only: the penalty is taken out
+	penalty: number; // what L1 or L2 added to the loss, 0 when the menu is None
 	trainAccuracy: number;
 	valLoss: number | null; // null during batch updates (only on epoch end)
 	valAccuracy: number | null;
@@ -139,6 +140,20 @@ export interface DatasetMeta {
 	testUrl?: string;
 }
 
+// === Pruning ===
+
+export interface PruneReading {
+	fraction: number;
+	score: number; // percent right on the visible real digits
+	kept: number; // kernel weights left
+	total: number; // all kernel weights
+}
+
+export interface PruneCurve {
+	rate: number; // penalty rate of the run
+	points: PruneReading[];
+}
+
 // === Visualization ===
 
 export interface NetworkLayoutNode {
@@ -152,6 +167,7 @@ export interface NetworkLayoutNode {
 export interface MetricsHistoryPoint {
 	epoch: number;
 	trainLoss: number;
+	penalty?: number;
 	trainAccuracy: number;
 	valLoss: number;
 	valAccuracy: number;
