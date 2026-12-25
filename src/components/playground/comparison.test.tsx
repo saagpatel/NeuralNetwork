@@ -23,7 +23,8 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("comlink", () => ({ proxy: (value: unknown) => value }));
 vi.mock("@/workers/training.api", () => ({
-	getTrainingWorker: () => ({ api }),
+	getTrainingWorker: () => ({ api, failure: new Promise(() => undefined) }),
+	renewTrainingWorker: () => undefined,
 }));
 
 const COMPARE = "Train plain, L1 and L2";
@@ -195,6 +196,18 @@ describe("prune curves", () => {
 		expect(lines()).toBe(1);
 		await press(COMPARE);
 		expect(store().pruneCurves).toEqual({});
+	});
+
+	it("and the slider wait for a run when the network is another one", async () => {
+		const locked = () =>
+			screen.getByRole<HTMLInputElement>("slider", {
+				name: "Connections removed",
+			}).disabled;
+		await curve();
+		expect(locked()).toBe(false);
+		act(() => useArchitectureStore.getState().applyPreset("deep-dense"));
+		expect(locked()).toBe(true);
+		expect(lines()).toBe(0);
 	});
 
 	it("leave a finished run finished when they cannot be scored", async () => {

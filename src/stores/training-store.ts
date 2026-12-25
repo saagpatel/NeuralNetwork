@@ -25,7 +25,7 @@ type TrainingStatus =
 interface TrainingStore {
 	status: TrainingStatus;
 	runId: number; // goes up with each start and reset, so late news of an old run is dropped
-	runDataset: DatasetId | null; // what the current or finished run trained on
+	runNetwork: string | null; // the network the results belong to, see networkKey
 	comparing: RegularizationType | null; // the kind a comparison is training now
 	currentEpoch: number;
 	currentBatch: number;
@@ -76,7 +76,7 @@ interface TrainingStore {
 	endComparison(): void;
 	beginRun(
 		epochs: number,
-		datasetId: DatasetId,
+		network: string,
 		comparing: RegularizationType | null,
 	): number;
 	reset(): void;
@@ -105,7 +105,7 @@ const INITIAL_STATE = {
 	...NO_RESULTS,
 	status: "idle" as TrainingStatus,
 	runId: 0,
-	runDataset: null as DatasetId | null,
+	runNetwork: null as string | null,
 	comparing: null as RegularizationType | null,
 	totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
 	datasetId: DEFAULT_DATASET_ID as DatasetId,
@@ -246,14 +246,14 @@ export const useTrainingStore = create<TrainingStore>()(
 			},
 
 			/** Start a run and return its id. */
-			beginRun(totalEpochs, datasetId, comparing) {
+			beginRun(totalEpochs, runNetwork, comparing) {
 				const { runId } = get();
 				set(
 					{
 						...NO_RESULTS,
 						status: "loading",
 						runId: runId + 1,
-						runDataset: datasetId,
+						runNetwork,
 						comparing,
 						totalEpochs,
 					},
@@ -269,7 +269,7 @@ export const useTrainingStore = create<TrainingStore>()(
 						...NO_RESULTS,
 						status: "idle",
 						runId: state.runId + 1,
-						runDataset: null,
+						runNetwork: null,
 						comparing: null,
 						pruneCurves: {},
 						totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
