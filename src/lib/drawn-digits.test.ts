@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PIXEL_FIXTURES } from "./drawn-digits.fixtures";
 import {
 	DIGIT_PIXELS,
 	DIGIT_SIZE,
@@ -15,17 +16,14 @@ describe("drawn digits", () => {
 		expect(hashBytes(a.images)).toBe(hashBytes(b.images));
 	});
 
-	// The same value is checked in Chromium, Firefox and WebKit, and in Node.
-	it("matches the pinned pixel hash", () => {
-		const set = generateDrawnSet(100, 1);
-		expect(hashBytes(set.images)).toBe("00810219");
-		expect(hashBytes(set.labels)).toBe("146617bd");
-		const loose = generateDrawnSet(2000, 99, {
-			wobble: 1,
-			slant: -0.3,
-			thickness: 1.4,
-		});
-		expect(hashBytes(loose.images)).toBe("68628852");
+	// `pnpm test:pixels` checks the same fixtures in Chromium, Firefox and WebKit.
+	it("matches the pinned pixel hashes", () => {
+		for (const { count, seed, params, hash } of PIXEL_FIXTURES) {
+			expect(hashBytes(generateDrawnSet(count, seed, params).images)).toBe(
+				hash,
+			);
+		}
+		expect(hashBytes(generateDrawnSet(100, 1).labels)).toBe("146617bd");
 	});
 
 	it("changes with the seed", () => {
