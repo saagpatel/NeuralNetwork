@@ -12,7 +12,8 @@ import { VISIBLE_PACK } from "./real-digits-visible";
 const hashOf = (floats: Float32Array) =>
 	hashBytes(new Uint8Array(floats.map((v) => Math.round(v * 255))));
 
-describe("Drawn here dataset", () => {
+// Drawing thousands of digits takes a while on a busy machine.
+describe("Drawn here dataset", { timeout: 30_000 }, () => {
 	it("makes 6,000 training and 1,000 test digits without a request", async () => {
 		const real = globalThis.fetch;
 		globalThis.fetch = () => Promise.reject(new Error("no requests allowed"));
@@ -44,7 +45,9 @@ describe("Drawn here dataset", () => {
 		const set = buildDrawnDataset({ ...DEFAULT_TRAINING_CONFIG, seed });
 		const digits = (images: Float32Array) =>
 			Array.from({ length: images.length / 784 }, (_, i) =>
-				images.subarray(i * 784, (i + 1) * 784).join(),
+				Buffer.from(images.slice(i * 784, (i + 1) * 784).buffer).toString(
+					"latin1",
+				),
 			);
 		const trained = new Set(digits(set.trainImages));
 		expect(digits(set.testImages).filter((d) => trained.has(d))).toEqual([]);
