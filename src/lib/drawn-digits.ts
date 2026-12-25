@@ -221,7 +221,7 @@ function paintSegment(img: Float64Array, a: XY, b: XY, half: number): void {
 /**
  * Draw one digit. The same label, seed and params always give the same bytes.
  * Ink is 0 to 255, about 20 pixels on its longest side and never more than 23,
- * with its center of mass within 1.5 pixels of the middle of 28 by 28.
+ * with its center of mass within 1.5 pixels of the middle, across and down.
  * Throws a RangeError for settings outside DRAW_LIMITS.
  */
 export function drawDigit(
