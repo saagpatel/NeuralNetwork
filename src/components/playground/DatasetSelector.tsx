@@ -47,13 +47,11 @@ export function DatasetSelector() {
 					<span className="text-xs font-medium text-slate-200">
 						{meta.name}
 					</span>
-					<div className="flex gap-1 items-center">
-						<span className="text-[10px] text-slate-400">
-							{meta.downloadSizeMB === 0
-								? "No download"
-								: `${meta.downloadSizeMB} MB`}
-						</span>
-					</div>
+					<span className="text-[10px] text-slate-400">
+						{meta.downloadSizeMB === 0
+							? "No download"
+							: `${meta.downloadSizeMB} MB`}
+					</span>
 				</div>
 				<p className="text-[10px] text-slate-400 mt-0.5 leading-tight">
 					{meta.inputShape.join("×")} · {meta.numClasses} classes ·{" "}
