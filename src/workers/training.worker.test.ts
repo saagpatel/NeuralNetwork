@@ -2,23 +2,42 @@ import * as tf from "@tensorflow/tfjs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { DEFAULT_TRAINING_CONFIG } from "@/constants/defaults";
 import { buildDrawnDataset } from "@/lib/drawn-dataset";
-import type { NetworkConfig, TrainingConfig, TrainingUpdate } from "@/types";
+import type {
+	NetworkConfig,
+	PruneReading,
+	TrainingConfig,
+	TrainingUpdate,
+} from "@/types";
 
 type Worker = Record<
 	| "getActivationsBatch"
 	| "getTestSamples"
 	| "scoreSealed"
+	| "pruneScores"
 	| "start"
 	| "pause"
 	| "resume"
 	| "reset",
 	(...args: unknown[]) => Promise<unknown>
 >;
-const hold = vi.hoisted(() => ({ worker: null as unknown }));
+const hold = vi.hoisted(() => ({
+	worker: null as unknown,
+	loseGraphics: () => undefined as void,
+	checkGraphics: async () => undefined,
+}));
 vi.mock("comlink", () => ({ expose: (api: unknown) => (hold.worker = api) }));
 vi.mock("@/lib/backend-selector", () => ({
 	initTFBackend: async () => "cpu",
-	onGraphicsLost: () => undefined,
+	onGraphicsLost: (tell: () => void) => (hold.loseGraphics = tell),
+	checkGraphics: () => hold.checkGraphics(),
+}));
+// A hosted set needs files. Drawn digits stand in for them here.
+vi.mock("@/lib/dataset-loader", () => ({
+	loadDataset: async (
+		_id: string,
+		_progress: unknown,
+		config: TrainingConfig,
+	) => buildDrawnDataset(config),
 }));
 
 let worker: Worker;
@@ -38,7 +57,11 @@ const net = (units: number): NetworkConfig => ({
 });
 
 /** A run on 200 digits, 3 batches an epoch, reporting every batch. */
-function run(change: Partial<TrainingConfig> = {}, units = 10) {
+function run(
+	change: Partial<TrainingConfig> = {},
+	units = 10,
+	dataset = "drawn",
+) {
 	const updates: TrainingUpdate[] = [];
 	const [onComplete, onError] = [vi.fn(), vi.fn()];
 	const config = {
@@ -49,7 +72,7 @@ function run(change: Partial<TrainingConfig> = {}, units = 10) {
 	};
 	const update = (u: TrainingUpdate) => updates.push(u);
 	const done = worker.start(
-		...[net(units), config, "drawn", 1, update],
+		...[net(units), config, dataset, 1, update],
 		...[onComplete, onError, () => undefined],
 	);
 	return { updates, onComplete, onError, done };
@@ -83,6 +106,31 @@ describe("training worker", { timeout: 30_000 }, () => {
 		// Untrained, this network gets about one digit in ten.
 		await run({ maxTrainSamples: 1000, epochs: 3, learningRate: 0.01 }).done;
 		expect(await worker.scoreSealed()).toBeGreaterThan(40);
+	});
+
+	it("prunes a copy: a high cut changes the score, and 0 is always the network itself", async () => {
+		const learned = { maxTrainSamples: 1000, epochs: 3, learningRate: 0.01 };
+		const { updates, done } = run(learned);
+		await done;
+		const read = async (...fractions: number[]) =>
+			(await worker.pruneScores(fractions)) as PruneReading[];
+		const tensors = tf.memory().numTensors;
+		const [uncut] = await read(0);
+		const score = updates.at(-1)?.realScore;
+		expect(uncut).toEqual({ fraction: 0, score, kept: 7840, total: 7840 });
+		const [cut, again] = await read(0.99, 0);
+		expect(cut).toMatchObject({ fraction: 0.99, kept: 79 });
+		expect(cut.score).toBeLessThan(uncut.score - 5);
+		expect(again).toEqual(uncut);
+		expect(tf.memory().numTensors).toBe(tensors);
+	});
+
+	it("gives no real score for a network trained on other digits", async () => {
+		const { updates, done } = run({}, 10, "mnist");
+		await done;
+		expect(updates.at(-1)?.realScore).toBeNull();
+		expect(await worker.pruneScores([0])).toBeNull();
+		expect(await worker.scoreSealed()).toBeNull();
 	});
 
 	it("draws its digits with the seed and pen of the run", async () => {
@@ -205,6 +253,56 @@ describe("training worker", { timeout: 30_000 }, () => {
 		await paused.done;
 		expect(paused.updates.length).toBeLessThan(300);
 		expect(paused.onComplete).not.toHaveBeenCalled();
+	});
+
+	it("gives no score once the graphics device is gone, and does not complete", async () => {
+		const gone = async () => {
+			throw new Error("lost");
+		};
+		const alive = hold.checkGraphics;
+		await run().done;
+		hold.checkGraphics = gone;
+		await expect(worker.scoreSealed()).rejects.toThrow("lost");
+		await expect(worker.pruneScores([0])).rejects.toThrow("lost");
+		const early = run();
+		await early.done;
+		expect(early.updates.every((u) => u.valLoss === null)).toBe(true);
+		// Lost only after the last epoch was scored: two epochs, then the end.
+		let checks = 0;
+		hold.checkGraphics = () => (++checks > 2 ? gone() : alive());
+		const late = run();
+		await late.done;
+		hold.checkGraphics = alive;
+		for (const { onComplete, onError } of [early, late]) {
+			expect(onError).toHaveBeenCalledExactlyOnceWith("lost");
+			expect(onComplete).not.toHaveBeenCalled();
+		}
+	});
+
+	it("breaks out loud when the graphics device is lost, so the page drops it", async () => {
+		await run({ epochs: 1 }).done;
+		const later = vi.spyOn(globalThis, "setTimeout");
+		later.mockReturnValue(0 as unknown as ReturnType<typeof setTimeout>);
+		hold.loseGraphics();
+		const [breaks] = later.mock.calls[0];
+		later.mockRestore();
+		expect(breaks).toThrow("Graphics device lost");
+	});
+
+	it("ends only after the page has heard how the run went", async () => {
+		for (const units of [10, 11]) {
+			const { onComplete, onError, done } = run({ epochs: 1 }, units);
+			const news = units === 10 ? onComplete : onError;
+			let heard: () => void = () => undefined;
+			news.mockReturnValue(new Promise<void>((r) => (heard = r)));
+			let ended = false;
+			void done.then(() => (ended = true));
+			await vi.waitFor(() => expect(news).toHaveBeenCalledOnce(), 15_000);
+			await new Promise((r) => setTimeout(r, 50));
+			expect(ended).toBe(false);
+			heard();
+			await done;
+		}
 	});
 
 	it("frees its tensors after a run, a score and a failed run", async () => {

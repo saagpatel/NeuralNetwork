@@ -7,6 +7,10 @@ export interface Pruned {
 	total: number;
 }
 
+/** A broken weight (NaN) counts as the strongest, so it is cut last and counted right. */
+const strength = (weight: number) =>
+	Number.isNaN(weight) ? Infinity : Math.abs(weight);
+
 /**
  * Global magnitude pruning. Cuts the weakest `fraction` of all kernel weights
  * across every layer at once. Biases are copied untouched. At 0 nothing is cut.
@@ -26,7 +30,7 @@ export function pruneSnapshots(
 	let at = 0;
 	for (const s of snapshots) {
 		for (let i = 0; i < s.weights.length; i++)
-			magnitudes[at++] = Math.abs(s.weights[i]);
+			magnitudes[at++] = strength(s.weights[i]);
 	}
 	const threshold = magnitudes.slice().sort()[cut - 1];
 	let ties = 0;
@@ -36,7 +40,7 @@ export function pruneSnapshots(
 	const pruned = snapshots.map((s) => {
 		const weights = new Float32Array(s.weights);
 		for (let i = 0; i < weights.length; i++) {
-			const m = Math.abs(weights[i]);
+			const m = strength(weights[i]);
 			if (m < threshold || (m === threshold && ties-- > 0)) weights[i] = 0;
 		}
 		return { ...s, weights };

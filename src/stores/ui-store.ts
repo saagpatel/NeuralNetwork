@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { devtools } from "zustand/middleware";
+import { store } from "@/lib/storage";
 
 export type RightPanelTab = "loss" | "confusion" | "activations" | "prune";
 
@@ -62,9 +63,7 @@ export const useUIStore = create<UIStore>()(
 				set(
 					(state) => {
 						const next = !state.darkMode;
-						if (typeof window !== "undefined") {
-							localStorage.setItem("darkMode", String(next));
-						}
+						store("darkMode", String(next));
 						return { darkMode: next };
 					},
 					false,
