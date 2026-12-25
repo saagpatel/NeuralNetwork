@@ -166,6 +166,22 @@ describe("training worker", { timeout: 30_000 }, () => {
 		expect(paused.onComplete).not.toHaveBeenCalled();
 	});
 
+	it("ends only after the page has heard how the run went", async () => {
+		for (const units of [10, 11]) {
+			const { onComplete, onError, done } = run({ epochs: 1 }, units);
+			const news = units === 10 ? onComplete : onError;
+			let heard: () => void = () => undefined;
+			news.mockReturnValue(new Promise<void>((r) => (heard = r)));
+			let ended = false;
+			void done.then(() => (ended = true));
+			await vi.waitFor(() => expect(news).toHaveBeenCalledOnce(), 15_000);
+			await new Promise((r) => setTimeout(r, 50));
+			expect(ended).toBe(false);
+			heard();
+			await done;
+		}
+	});
+
 	it("frees its tensors after a run, a look at it and a failed run", async () => {
 		await run().done;
 		const before = tf.memory().numTensors;

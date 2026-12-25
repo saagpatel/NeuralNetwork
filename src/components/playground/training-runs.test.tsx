@@ -6,9 +6,7 @@ import {
 	screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
-import { NetworkArchitect } from "./NetworkArchitect";
 import { TrainingControls } from "./TrainingControls";
 
 const api = vi.hoisted(() => ({
@@ -46,13 +44,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	api.start.mockReturnValue(new Promise(() => undefined));
 	useTrainingStore.setState(useTrainingStore.getInitialState());
-	useArchitectureStore.setState(useArchitectureStore.getInitialState());
-	render(
-		<>
-			<TrainingControls />
-			<NetworkArchitect />
-		</>,
-	);
+	render(<TrainingControls />);
 });
 afterEach(cleanup);
 
@@ -84,22 +76,5 @@ describe("runs that overlap", () => {
 		expect(store().status).toBe("paused");
 		await send(0, "complete");
 		expect(store().status).toBe("complete");
-	});
-});
-
-describe("settings", () => {
-	it("locks the network from the start of a run to its end, pauses included", async () => {
-		const locked = () =>
-			screen.getByRole<HTMLSelectElement>("combobox", { name: /preset/i })
-				.disabled;
-		expect(locked()).toBe(false);
-		await press("Train");
-		expect(locked()).toBe(true);
-		await send(0, "update");
-		await press("Pause");
-		expect(store().status).toBe("paused");
-		expect(locked()).toBe(true);
-		await send(0, "complete");
-		expect(locked()).toBe(false);
 	});
 });

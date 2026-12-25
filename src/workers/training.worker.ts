@@ -23,8 +23,9 @@ interface TrainingWorkerAPI {
 		datasetId: DatasetId,
 		snapshotEveryNBatches: number,
 		onUpdate: (update: TrainingUpdate) => void,
-		onComplete: (finalMetrics: FinalMetrics) => void,
-		onError: (message: string) => void,
+		// Both are waited for, so the page has the news before `start` resolves.
+		onComplete: (finalMetrics: FinalMetrics) => void | Promise<void>,
+		onError: (message: string) => void | Promise<void>,
 		onLoadProgress: (progress: number) => void,
 	): Promise<void>;
 	pause(): void;
@@ -324,10 +325,10 @@ const worker: TrainingWorkerAPI = {
 			finalMetrics.testAccuracy = evalResult[1].dataSync()[0] ?? 0;
 
 			// Tensor data for post-training inspection is kept as plain arrays.
-			onComplete(finalMetrics);
+			await onComplete(finalMetrics);
 		} catch (err) {
 			const message = err instanceof Error ? err.message : String(err);
-			onError(message);
+			await onError(message);
 		} finally {
 			for (const tensor of tensors) tensor.dispose();
 			disposeModel(model);
