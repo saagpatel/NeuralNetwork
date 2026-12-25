@@ -13,10 +13,14 @@ type Worker = Record<
 	| "reset",
 	(...args: unknown[]) => Promise<unknown>
 >;
-const hold = vi.hoisted(() => ({ worker: null as unknown }));
+const hold = vi.hoisted(() => ({
+	worker: null as unknown,
+	loseGraphics: () => undefined as void,
+}));
 vi.mock("comlink", () => ({ expose: (api: unknown) => (hold.worker = api) }));
 vi.mock("@/lib/backend-selector", () => ({
 	initTFBackend: async () => "cpu",
+	onGraphicsLost: (tell: () => void) => (hold.loseGraphics = tell),
 }));
 
 let worker: Worker;
@@ -164,6 +168,16 @@ describe("training worker", { timeout: 30_000 }, () => {
 		await paused.done;
 		expect(paused.updates.length).toBeLessThan(300);
 		expect(paused.onComplete).not.toHaveBeenCalled();
+	});
+
+	it("breaks out loud when the graphics device is lost, so the page drops it", async () => {
+		await run({ epochs: 1 }).done;
+		const later = vi.spyOn(globalThis, "setTimeout");
+		later.mockReturnValue(0 as unknown as ReturnType<typeof setTimeout>);
+		hold.loseGraphics();
+		const [breaks] = later.mock.calls[0];
+		later.mockRestore();
+		expect(breaks).toThrow("Graphics device lost");
 	});
 
 	it("ends only after the page has heard how the run went", async () => {

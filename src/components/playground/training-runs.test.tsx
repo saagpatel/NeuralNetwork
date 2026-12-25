@@ -16,9 +16,13 @@ const api = vi.hoisted(() => ({
 	reset: vi.fn(async () => undefined),
 }));
 const terminate = vi.hoisted(() => vi.fn());
+const renew = vi.hoisted(() => vi.fn());
+const never = vi.hoisted(() => new Promise<never>(() => undefined));
+const life = vi.hoisted(() => ({ failure: never }));
 vi.mock("comlink", () => ({ proxy: (value: unknown) => value }));
 vi.mock("@/workers/training.api", () => ({
-	getTrainingWorker: () => ({ api }),
+	getTrainingWorker: () => ({ api, ...life }),
+	renewTrainingWorker: renew,
 	terminateTrainingWorker: terminate,
 }));
 
@@ -42,6 +46,7 @@ const send = (n: number, kind: "update" | "complete" | "error") =>
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	life.failure = never;
 	api.start.mockReturnValue(new Promise(() => undefined));
 	useTrainingStore.setState(useTrainingStore.getInitialState());
 	render(<TrainingControls />);
@@ -76,5 +81,19 @@ describe("runs that overlap", () => {
 		expect(store().status).toBe("paused");
 		await send(0, "complete");
 		expect(store().status).toBe("complete");
+	});
+});
+
+describe("failures", () => {
+	it("says so when the worker cannot load, and Train works again", async () => {
+		life.failure = Promise.reject(new Error("could not be loaded"));
+		await press("Train");
+		expect(screen.getByRole("alert").textContent).toContain("could not be");
+		expect(renew).toHaveBeenCalledOnce();
+		life.failure = never;
+		await press("Train");
+		expect(screen.queryByRole("alert")).toBeNull();
+		await send(1, "update");
+		expect(store().status).toBe("training");
 	});
 });

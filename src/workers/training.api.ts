@@ -34,24 +34,61 @@ export interface TrainingWorkerAPI {
 	getTestSamples(n: number): Promise<{ xs: number[][][]; ys: number[] }>;
 }
 
-let _worker: Worker | null = null;
-let _api: Comlink.Remote<TrainingWorkerAPI> | null = null;
-
-/**
- * Create (or return existing) the training Web Worker and its Comlink-wrapped API.
- * Call this once, then reuse the returned api across train/pause/resume/reset calls.
- */
-export function getTrainingWorker(): {
+interface Loaded {
 	worker: Worker;
 	api: Comlink.Remote<TrainingWorkerAPI>;
-} {
-	if (!_worker || !_api) {
-		_worker = new Worker(new URL("./training.worker.ts", import.meta.url), {
-			type: "module",
+	/** Rejects if the worker's script cannot load or breaks. Race it with a call, which would never answer. */
+	failure: Promise<never>;
+}
+
+let current: Loaded | null = null;
+
+function load(): Loaded {
+	const worker = new Worker(new URL("./training.worker.ts", import.meta.url), {
+		type: "module",
+	});
+	const failure = new Promise<never>((_, reject) => {
+		worker.addEventListener("error", (event) => {
+			console.warn("Training worker failed", event.message);
+			worker.terminate();
+			if (current?.worker === worker) current = null; // the next call loads another
+			reject(
+				new Error(
+					"The training code could not be loaded, or it stopped. Check your connection and press Train again.",
+				),
+			);
 		});
-		_api = Comlink.wrap<TrainingWorkerAPI>(_worker);
-	}
-	return { worker: _worker, api: _api };
+	});
+	failure.catch(() => undefined); // it may fail before anyone waits for it
+	return { worker, api: Comlink.wrap<TrainingWorkerAPI>(worker), failure };
+}
+
+/**
+ * Create (or return the existing) training Web Worker and its Comlink-wrapped API.
+ * It is kept across train, pause, resume and reset.
+ */
+export function getTrainingWorker(): Loaded {
+	current ??= load();
+	return current;
+}
+
+/**
+ * After a failed run, bring in a fresh worker: a graphics failure can last as
+ * long as the worker does. The old one stays until the new one answers, so
+ * nothing is lost offline, and stays for good if `unused` turns false meanwhile.
+ */
+export async function renewTrainingWorker(
+	unused: () => boolean,
+): Promise<void> {
+	const next = load();
+	const answers = await Promise.race([next.api.reset(), next.failure]).then(
+		() => true,
+		() => false,
+	);
+	if (answers && unused()) {
+		current?.worker.terminate();
+		current = next;
+	} else next.worker.terminate();
 }
 
 /**
@@ -59,7 +96,6 @@ export function getTrainingWorker(): {
  * Call this when the playground unmounts or user navigates away.
  */
 export function terminateTrainingWorker(): void {
-	_worker?.terminate();
-	_worker = null;
-	_api = null;
+	current?.worker.terminate();
+	current = null;
 }
