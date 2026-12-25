@@ -12,7 +12,8 @@
 		"lint": "eslint .",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"test:e2e": "playwright test"
+		"test:e2e": "playwright test",
+		"test:pixels": "playwright test --config playwright.pixels.config.ts"
 	},
 	"dependencies": {
 		"@tensorflow/tfjs": "^4.22.0",

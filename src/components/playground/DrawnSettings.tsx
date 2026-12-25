@@ -100,7 +100,7 @@ export function DrawnSettings() {
 				onChange={(v) => update({ thickness: v })}
 			/>
 			<p className="text-[10px] text-slate-400">
-				These change the 6,000 digits it trains on. Seed {seed}.
+				These change the 6,000 digits it draws for training. Seed {seed}.
 			</p>
 		</div>
 	);

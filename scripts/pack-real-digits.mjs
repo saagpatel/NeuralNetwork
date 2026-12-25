@@ -15,6 +15,7 @@ const dir = process.argv[2];
 if (!dir) throw new Error("usage: node scripts/pack-real-digits.mjs <folder>");
 
 const VISIBLE_PER_CLASS = 100;
+const SEALED_COUNT = 1797;
 
 /** Strict parser: 32 rows of 32 zeros and ones, then a one digit class line. */
 export function parseBitmaps(text) {
@@ -69,6 +70,17 @@ const sealed = read("optdigits-orig.windep");
 const perClass = Array.from({ length: 10 }, (_, c) =>
 	thirtyWriters.filter((d) => d.label === c).slice(0, VISIBLE_PER_CLASS),
 );
+// A cut-off download still parses, so check the counts before writing anything.
+if (sealed.length !== SEALED_COUNT)
+	throw new Error(
+		`Expected ${SEALED_COUNT} sealed digits, got ${sealed.length}`,
+	);
+perClass.forEach((digits, c) => {
+	if (digits.length !== VISIBLE_PER_CLASS)
+		throw new Error(
+			`Expected ${VISIBLE_PER_CLASS} visible digits of class ${c}, got ${digits.length}`,
+		);
+});
 const visible = Array.from(
 	{ length: VISIBLE_PER_CLASS * 10 },
 	(_, n) => perClass[n % 10][Math.floor(n / 10)],
