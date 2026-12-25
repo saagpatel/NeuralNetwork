@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { TUTORIALS } from "@/constants/tutorials";
+import { useResultsFit } from "@/lib/run-setup";
 import { encodeState, setHashParam } from "@/lib/url-state";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
@@ -41,6 +42,8 @@ export function PlaygroundShell() {
 	const inputShape = useArchitectureStore((s) => s.inputShape);
 	const datasetId = useTrainingStore((s) => s.datasetId);
 	const trainingConfig = useTrainingStore((s) => s.trainingConfig);
+	const runId = useTrainingStore((s) => s.runId);
+	const fits = useResultsFit();
 
 	const [shareToast, setShareToast] = useState(false);
 	const [shareError, setShareError] = useState<string | null>(null);
@@ -338,9 +341,18 @@ export function PlaygroundShell() {
 						</div>
 						{/* Tab content */}
 						<div className="flex-1 overflow-hidden">
-							{rightPanelTab === "loss" && <LossCurveChart />}
-							{rightPanelTab === "confusion" && <ConfusionMatrix />}
-							{rightPanelTab === "activations" && <ActivationViewer />}
+							{!fits && (
+								<p role="status" className="p-3 text-xs text-amber-300">
+									You changed the network after the last run. Train to get
+									results for this one, or change it back to see the old ones.
+								</p>
+							)}
+							{fits && rightPanelTab === "loss" && <LossCurveChart />}
+							{fits && rightPanelTab === "confusion" && <ConfusionMatrix />}
+							{/* A new run starts with a new viewer, so no old sample stays. */}
+							{fits && rightPanelTab === "activations" && (
+								<ActivationViewer key={runId} />
+							)}
 						</div>
 					</div>
 				</SidePanel>

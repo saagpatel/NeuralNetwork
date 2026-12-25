@@ -3,7 +3,7 @@ import "@tensorflow/tfjs-backend-webgpu";
 import * as tf from "@tensorflow/tfjs";
 import * as Comlink from "comlink";
 import { buildActivationModel } from "@/lib/activation-extractor";
-import { initTFBackend } from "@/lib/backend-selector";
+import { initTFBackend, onGraphicsLost } from "@/lib/backend-selector";
 import { loadDataset } from "@/lib/dataset-loader";
 import { makeRng, mixSeed } from "@/lib/drawn-digits";
 import { compileModel } from "@/lib/model-compiler";
@@ -62,7 +62,18 @@ const state = {
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 // Chosen once: choosing again would pull the backend from under a run that is ending.
-let backend: Promise<string> | undefined;
+let backend: Promise<void> | undefined;
+
+async function startBackend() {
+	await initTFBackend();
+	// Without its device every call waits for good. An error nobody catches
+	// tells the page to drop this worker and load another.
+	onGraphicsLost(() => {
+		setTimeout(() => {
+			throw new Error("Graphics device lost");
+		});
+	});
+}
 
 /** Rebuild the trained network from the weights kept after training. */
 function rebuildModel(): tf.Sequential | null {
@@ -120,7 +131,7 @@ const worker: TrainingWorkerAPI = {
 		let model: tf.LayersModel | null = null;
 
 		try {
-			await (backend ??= initTFBackend());
+			await (backend ??= startBackend());
 
 			// Load dataset — report download progress via onLoadProgress
 			const dataset = await loadDataset(
