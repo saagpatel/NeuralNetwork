@@ -33,3 +33,13 @@ Thumbs.db
 
 # Large dataset binaries (run scripts/prepare-cifar10.js to generate)
 public/datasets/cifar10/*.bin
+
+# Keys and signing files never belong in Git
+.env.*
+!.env.example
+*.pem
+*.p12
+*.p8
+*.key
+id_ed25519
+*.mobileprovision
