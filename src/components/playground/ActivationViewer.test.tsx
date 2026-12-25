@@ -36,20 +36,53 @@ afterEach(() => {
 	useTrainingStore.setState({ status: "idle" });
 });
 
-it("stops loading and says so when the worker is lost before it answers", async () => {
-	const lose = worker({ getTestSamples: never });
+const samples = async () => ({ xs: [[0], [1]], ys: [1, 1] });
+
+it.each([
+	["the samples", { getTestSamples: never }],
+	[
+		"their activations",
+		{ getTestSamples: samples, getActivationsBatch: never },
+	],
+])(
+	"stops loading and says so when the worker is lost before %s",
+	async (_, api) => {
+		const lose = worker(api);
+		render(<ActivationViewer />);
+		expect(screen.getByText("Loading samples…")).toBeTruthy();
+		await act(async () => lose());
+		await waitFor(() =>
+			expect(screen.queryByText("Loading samples…")).toBeNull(),
+		);
+		expect(screen.getByRole("status").textContent).toContain("unavailable");
+	},
+);
+
+it("says so when a fresh worker has no network, also on the next click", async () => {
+	const getActivations = vi.fn(async (): Promise<typeof LAYER> => []);
+	worker({
+		getTestSamples: samples,
+		getActivationsBatch: async () => [LAYER, LAYER],
+		getActivations,
+	});
 	render(<ActivationViewer />);
-	expect(screen.getByText("Loading samples…")).toBeTruthy();
-	await act(async () => lose());
-	await waitFor(() =>
-		expect(screen.queryByText("Loading samples…")).toBeNull(),
-	);
-	expect(screen.getByRole("status").textContent).toContain("unavailable");
+	await screen.findByText("Layer Activations");
+	const digits = screen.getAllByRole("button");
+	for (const digit of [1, 0]) {
+		await act(async () => digits[digit]!.click());
+		expect(screen.getByRole("status").textContent).toContain("unavailable");
+		expect(screen.queryByText("Layer Activations")).toBeNull();
+	}
+	// A real answer takes the message away.
+	getActivations.mockResolvedValue(LAYER);
+	await act(async () => digits[1]!.click());
+	expect(screen.queryByRole("status")).toBeNull();
+	expect(screen.getByText("Layer Activations")).toBeTruthy();
 });
 
-it("never leaves one digit's activations beside another digit", async () => {
+it("clears the old digit's activations when the new digit's never come", async () => {
 	const lose = worker({
-		getTestSamples: async () => ({ xs: [[0], [1]], ys: [1, 1] }),
+		getTestSamples: samples,
 		getActivationsBatch: async () => [LAYER, LAYER],
 		getActivations: never,
 	});

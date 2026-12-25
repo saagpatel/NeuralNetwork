@@ -312,6 +312,8 @@ export function ActivationViewer() {
 				failure,
 			]);
 			const actResult = activationBatch[0] ?? [];
+			// A fresh worker has no network and answers with nothing.
+			if (actResult.length === 0) throw new Error("No activations");
 			// Extract predictions from output layer
 			const outputAct = actResult[actResult.length - 1];
 			const predsArr: number[] = [];
@@ -360,7 +362,9 @@ export function ActivationViewer() {
 		setSelectedIndex(idx);
 		try {
 			const { api, failure } = getTrainingWorker();
-			setActivations(await Promise.race([api.getActivations(idx), failure]));
+			const acts = await Promise.race([api.getActivations(idx), failure]);
+			if (acts.length === 0) throw new Error("No activations");
+			setActivations(acts);
 			setErrorMessage(null);
 		} catch (error) {
 			setActivations(null); // the old ones belong to another digit
