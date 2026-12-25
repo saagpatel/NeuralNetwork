@@ -1,5 +1,6 @@
 import LZString from "lz-string";
 import { DATASETS } from "@/constants/datasets";
+import { DEFAULT_TRAINING_CONFIG } from "@/constants/defaults";
 import { MAX_NETWORK_LAYERS } from "@/constants/network";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
@@ -254,6 +255,8 @@ function parseTrainingConfig(
 	if (keys.includes("seed")) {
 		if (!isIntegerInRange(raw.seed, 0, 2 ** 31 - 1)) return null;
 		config.seed = raw.seed;
+	} else if (datasetId === "drawn") {
+		config.seed = DEFAULT_TRAINING_CONFIG.seed;
 	}
 	for (const [key, min, max] of DRAW_KEYS) {
 		if (!keys.includes(key)) continue;

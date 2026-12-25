@@ -1,6 +1,7 @@
 import * as tf from "@tensorflow/tfjs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { DEFAULT_TRAINING_CONFIG } from "@/constants/defaults";
+import { buildDrawnDataset } from "@/lib/drawn-dataset";
 import type { NetworkConfig, TrainingConfig, TrainingUpdate } from "@/types";
 
 type Worker = Record<
@@ -72,6 +73,18 @@ describe("training worker", { timeout: 30_000 }, () => {
 		expect(ends[0].weights).toHaveLength(1);
 		expect(ends[0].real).toBeGreaterThan(10);
 		expect(ends[1]).toEqual(ends[0]);
+		const other = run({ seed: 2 });
+		await other.done;
+		expect(result(other.updates).weights).not.toEqual(ends[0].weights);
+	});
+
+	it("draws its digits with the seed and pen of the run", async () => {
+		const pen = { seed: 5, wobble: 0.2, slant: -0.3, thickness: 1.4 };
+		await run(pen).done;
+		const { xs } = (await worker.getTestSamples(3)) as { xs: number[][][][] };
+		const config = { ...DEFAULT_TRAINING_CONFIG, ...pen };
+		const { testImages } = buildDrawnDataset(config);
+		expect(xs.flat(3)).toEqual(Array.from(testImages.subarray(0, 3 * 784)));
 	});
 
 	it("reset ends the run, forgets its network, and the next run is untouched", async () => {

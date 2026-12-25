@@ -35,7 +35,7 @@ export function DrawnSettings() {
 	const status = useTrainingStore((s) => s.status);
 	const update = useTrainingStore((s) => s.updateTrainingConfig);
 	const canvas = useRef<HTMLCanvasElement>(null);
-	const disabled = status === "training" || status === "loading";
+	const disabled = ["loading", "training", "paused"].includes(status);
 	const { wobble, slant, thickness } = drawParamsOf(config);
 	const seed = config.seed ?? 1;
 

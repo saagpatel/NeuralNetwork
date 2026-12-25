@@ -197,7 +197,7 @@ const worker: TrainingWorkerAPI = {
 			const drawnSet = { images: testImages, labels: testLabels };
 
 			// Hold out the last part for validation, then shuffle the rest each
-			// epoch from the seed so runs can be compared.
+			// epoch from the seed. TF.js would shuffle with Math.random.
 			const fitCount = Math.floor(
 				trainSize * (1 - trainingConfig.validationSplit),
 			);
@@ -206,7 +206,7 @@ const worker: TrainingWorkerAPI = {
 			const xsFit = xsReshaped.slice([0], [fitCount]);
 			const ysFit = ys.slice([0], [fitCount]);
 			tensors.push(xsVal, ysVal, xsFit, ysFit);
-
+			const orderSeed = trainingConfig.seed ?? Math.random() * 2 ** 32;
 			const batchesPerEpoch = Math.ceil(fitCount / trainingConfig.batchSize);
 
 			const startTime = Date.now();
@@ -224,7 +224,7 @@ const worker: TrainingWorkerAPI = {
 				// error can be reported without it.
 				const penalties = penaltyTracker(model, trainingConfig);
 
-				const rng = makeRng(mixSeed(trainingConfig.seed ?? 1, epoch));
+				const rng = makeRng(mixSeed(orderSeed, epoch));
 				const order = Array.from({ length: fitCount }, (_, i) => i);
 				for (let i = fitCount - 1; i > 0; i--) {
 					const j = Math.floor(rng() * (i + 1));
