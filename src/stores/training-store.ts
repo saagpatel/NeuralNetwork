@@ -124,7 +124,18 @@ export const useTrainingStore = create<TrainingStore>()(
 			},
 
 			setDataset(id) {
-				set({ datasetId: id }, false, "setDataset");
+				set(
+					({ trainingConfig }) => ({
+						datasetId: id,
+						// Settings from an old link have no seed. Drawn digits need one.
+						trainingConfig:
+							id === "drawn" && trainingConfig.seed === undefined
+								? { ...trainingConfig, seed: DEFAULT_TRAINING_CONFIG.seed }
+								: trainingConfig,
+					}),
+					false,
+					"setDataset",
+				);
 			},
 
 			setDatasetId(datasetId) {
