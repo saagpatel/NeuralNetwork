@@ -10,7 +10,7 @@ import {
 } from "@/lib/backend-selector";
 import { loadDataset } from "@/lib/dataset-loader";
 import { makeRng, mixSeed } from "@/lib/drawn-digits";
-import { compileModel } from "@/lib/model-compiler";
+import { compileModel, penaltyTracker } from "@/lib/model-compiler";
 import { SEALED_PACK } from "@/lib/real-digits-sealed";
 import { VISIBLE_PACK } from "@/lib/real-digits-visible";
 import { accuracyPercent, scoringSet } from "@/lib/scoring";
@@ -229,6 +229,9 @@ const worker: TrainingWorkerAPI = {
 			// Train epoch by epoch, so each one gets its own shuffle and scores
 			for (let epoch = 0; epoch < trainingConfig.epochs; epoch++) {
 				let batchCount = 0;
+				// The optimizer adds the penalty to the training loss. Track it so the
+				// error can be reported without it.
+				const penalties = penaltyTracker(model, trainingConfig);
 
 				const rng = makeRng(mixSeed(orderSeed, epoch));
 				const order = Array.from({ length: fitCount }, (_, i) => i);
@@ -250,13 +253,15 @@ const worker: TrainingWorkerAPI = {
 					callbacks: {
 						onBatchEnd: async (batch, logs) => {
 							batchCount++;
+							const penaltyUsed = penalties.afterBatch(logs?.size ?? 0);
 							if (batchCount % snapshotEveryNBatches === 0) {
 								const snapshots = extractWeights(model!);
 								onUpdate({
 									epoch,
 									batch,
 									totalBatches: batchesPerEpoch,
-									trainLoss: logs?.["loss"] ?? 0,
+									trainLoss: (logs?.["loss"] ?? 0) - penaltyUsed,
+									penalty: penaltyUsed,
 									trainAccuracy: logs?.["acc"] ?? logs?.["accuracy"] ?? 0,
 									valLoss: null,
 									valAccuracy: null,
@@ -270,6 +275,8 @@ const worker: TrainingWorkerAPI = {
 						},
 						onEpochEnd: async (_epoch, logs) => {
 							if (cancelled()) return;
+							// Average penalty over the epoch, as the loss is averaged.
+							const penalty = penalties.average();
 							const snapshots = extractWeights(model!);
 
 							// Confusion matrix on test subset at epoch end
@@ -308,7 +315,8 @@ const worker: TrainingWorkerAPI = {
 								epoch,
 								batch: batchesPerEpoch,
 								totalBatches: batchesPerEpoch,
-								trainLoss: logs?.["loss"] ?? 0,
+								trainLoss: (logs?.["loss"] ?? 0) - penalty,
+								penalty,
 								trainAccuracy: logs?.["acc"] ?? logs?.["accuracy"] ?? 0,
 								valLoss: logs?.["val_loss"] ?? null,
 								valAccuracy:

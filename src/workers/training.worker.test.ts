@@ -99,6 +99,37 @@ describe("training worker", { timeout: 30_000 }, () => {
 		expect(xs.flat(3)).toEqual(Array.from(testImages.subarray(0, 3 * 784)));
 	});
 
+	it("reports the error without the penalty, for batches and epochs", async () => {
+		// Steps this small leave the weights as they are, so the penalty stays
+		// what it was and the error is the one a run without a penalty reports.
+		// 400 digits in batches of 256 leave a short last batch.
+		const small = { optimizer: "sgd", learningRate: 1e-7 } as const;
+		const change = { ...small, maxTrainSamples: 500, batchSize: 256 };
+		const plain = run(change);
+		await plain.done;
+		const l1 = run({
+			...change,
+			regularization: "l1",
+			regularizationRate: 0.1,
+		});
+		await l1.done;
+		expect(l1.updates).toHaveLength(6); // two batches and an end, twice
+		for (const [i, update] of l1.updates.entries()) {
+			const { weights } = update.weightSnapshots[0];
+			const sum = weights.reduce((total, w) => total + Math.abs(w), 0);
+			expect(update.penalty).toBeCloseTo(0.1 * sum, 2);
+			expect(update.trainLoss).toBeCloseTo(plain.updates[i].trainLoss, 2);
+			expect(plain.updates[i].penalty).toBe(0);
+		}
+
+		// With real steps the epoch's penalty weighs its two batches by size.
+		const big = run({ ...change, regularization: "l1", learningRate: 0.1 });
+		await big.done;
+		const [first, last, epoch] = big.updates.map((u) => u.penalty);
+		expect(Math.abs(first - last)).toBeGreaterThan(1e-4);
+		expect(epoch).toBeCloseTo((256 * first + 144 * last) / 400, 6);
+	});
+
 	it("fits every digit but the validation ones, in a new order each epoch", async () => {
 		const pixels = (data: Float32Array) =>
 			Array.from({ length: data.length / 784 }, (_, i) =>

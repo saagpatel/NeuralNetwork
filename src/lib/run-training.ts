@@ -28,6 +28,7 @@ function onUpdate(update: TrainingUpdate) {
 		store.appendMetrics({
 			epoch: update.epoch,
 			trainLoss: update.trainLoss,
+			penalty: update.penalty,
 			trainAccuracy: update.trainAccuracy,
 			valLoss: update.valLoss,
 			valAccuracy: update.valAccuracy ?? 0,

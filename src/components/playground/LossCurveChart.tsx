@@ -6,7 +6,7 @@ import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
 import type { MetricsHistoryPoint } from "@/types";
 
-const MARGIN = { top: 20, right: 50, bottom: 36, left: 44 };
+const MARGIN = { top: 34, right: 50, bottom: 36, left: 44 };
 
 function renderChart(
 	container: HTMLDivElement,
@@ -47,11 +47,14 @@ function renderChart(
 		])
 		.range([0, innerW]);
 
+	// With L1 or L2 the chart keeps error and penalty on separate lines.
+	const hasPenalty = data.some((d) => (d.penalty ?? 0) > 0);
 	const maxLoss =
 		data.length > 0
 			? Math.max(
 					d3.max(data, (d) => d.trainLoss) ?? 1,
 					d3.max(data, (d) => d.valLoss) ?? 1,
+					d3.max(data, (d) => d.penalty ?? 0) ?? 0,
 				)
 			: 1;
 
@@ -132,6 +135,12 @@ function renderChart(
 		.y((d) => yLoss(d.valLoss))
 		.curve(d3.curveMonotoneX);
 
+	const linePenalty = d3
+		.line<MetricsHistoryPoint>()
+		.x((d) => xScale(d.epoch))
+		.y((d) => yLoss(d.penalty ?? 0))
+		.curve(d3.curveMonotoneX);
+
 	const lineTrainAcc = d3
 		.line<MetricsHistoryPoint>()
 		.x((d) => xScale(d.epoch))
@@ -162,6 +171,15 @@ function renderChart(
 		},
 		{ key: "val-acc", line: lineValAcc, stroke: "#86efac", dash: "5,3" },
 	];
+	g.selectAll("path.penalty").remove();
+	if (hasPenalty) {
+		lines.push({
+			key: "penalty",
+			line: linePenalty,
+			stroke: "#f59e0b",
+			dash: "2,3",
+		});
+	}
 
 	for (const spec of lines) {
 		g.selectAll<SVGPathElement, unknown>(`path.${spec.key}`)
@@ -227,28 +245,41 @@ function renderChart(
 		}
 	}
 
-	// Legend
+	// Legend, above the plot so that no line runs through it
 	type LegendItem = { label: string; stroke: string; dash: string };
 	const legend: LegendItem[] = [
-		{ label: "Train loss", stroke: "#3b82f6", dash: "none" },
-		{ label: "Val loss", stroke: "#93c5fd", dash: "5,3" },
+		{
+			label: hasPenalty ? "Train error" : "Train loss",
+			stroke: "#3b82f6",
+			dash: "none",
+		},
+		{
+			label: hasPenalty ? "Val error" : "Val loss",
+			stroke: "#93c5fd",
+			dash: "5,3",
+		},
 		{ label: "Train acc", stroke: "#22c55e", dash: "none" },
 		{ label: "Val acc", stroke: "#86efac", dash: "5,3" },
 	];
+	if (hasPenalty)
+		legend.push({ label: "Penalty", stroke: "#f59e0b", dash: "2,3" });
 
 	const legendG = g
 		.selectAll<SVGGElement, unknown>("g.legend")
 		.data([null])
 		.join("g")
 		.attr("class", "legend")
-		.attr("transform", `translate(${innerW - 72}, 4)`);
+		.attr("transform", "translate(0, -24)");
 
 	const legendItems = legendG
 		.selectAll<SVGGElement, LegendItem>("g.legend-item")
 		.data(legend)
 		.join("g")
 		.attr("class", "legend-item")
-		.attr("transform", (_, i) => `translate(0, ${i * 14})`);
+		.attr(
+			"transform",
+			(_, i) => `translate(${(i % 3) * 76}, ${Math.floor(i / 3) * 12})`,
+		);
 
 	legendItems
 		.selectAll<SVGLineElement, LegendItem>("line")
@@ -334,11 +365,12 @@ function renderChart(
 			crosshair.attr("x1", cx).attr("x2", cx).style("display", null);
 
 			const lines2 = [
-				`E${pt.epoch}`,
-				`TL ${pt.trainLoss.toFixed(3)}`,
-				`VL ${pt.valLoss.toFixed(3)}`,
-				`TA ${(pt.trainAccuracy * 100).toFixed(1)}%`,
-				`VA ${(pt.valAccuracy * 100).toFixed(1)}%`,
+				`Epoch ${pt.epoch}`,
+				`${legend[0].label} ${pt.trainLoss.toFixed(3)}`,
+				`${legend[1].label} ${pt.valLoss.toFixed(3)}`,
+				...(hasPenalty ? [`Penalty ${(pt.penalty ?? 0).toFixed(3)}`] : []),
+				`Train acc ${(pt.trainAccuracy * 100).toFixed(1)}%`,
+				`Val acc ${(pt.valAccuracy * 100).toFixed(1)}%`,
 			];
 
 			const textEl = tooltipText.node();
