@@ -87,6 +87,45 @@ describe("training worker", { timeout: 30_000 }, () => {
 		expect(xs.flat(3)).toEqual(Array.from(testImages.subarray(0, 3 * 784)));
 	});
 
+	it("fits every digit but the validation ones, in a new order each epoch", async () => {
+		const pixels = (data: Float32Array) =>
+			Array.from({ length: data.length / 784 }, (_, i) =>
+				data.subarray(i * 784, (i + 1) * 784).join(),
+			);
+		const fits: { fitted: string[]; held: string[]; labels: number[] }[] = [];
+		const real = tf.LayersModel.prototype.fit;
+		const spy = vi
+			.spyOn(tf.LayersModel.prototype, "fit")
+			.mockImplementation(function (this: tf.LayersModel, x, y, args) {
+				const [valX] = args?.validationData as tf.Tensor[];
+				fits.push({
+					fitted: pixels((x as tf.Tensor).dataSync() as Float32Array),
+					held: pixels(valX.dataSync() as Float32Array),
+					labels: Array.from((y as tf.Tensor).argMax(-1).dataSync()),
+				});
+				expect(args?.shuffle).toBe(false); // the order given is the order used
+				return real.call(this, x, y, args);
+			});
+		await run().done;
+		spy.mockRestore();
+
+		const drawn = pixels(
+			buildDrawnDataset(DEFAULT_TRAINING_CONFIG).trainImages.subarray(
+				0,
+				200 * 784,
+			),
+		);
+		expect(fits).toHaveLength(2);
+		for (const { fitted, held, labels } of fits) {
+			expect(held).toEqual(drawn.slice(160));
+			expect([...fitted].sort()).toEqual(drawn.slice(0, 160).sort());
+			expect(fitted).not.toEqual(drawn.slice(0, 160));
+			// Each digit kept its own label: digit i is drawn as i modulo 10.
+			expect(labels).toEqual(fitted.map((d) => drawn.indexOf(d) % 10));
+		}
+		expect(fits[1].fitted).not.toEqual(fits[0].fitted);
+	});
+
 	it("reset ends the run, forgets its network, and the next run is untouched", async () => {
 		const alone = run();
 		await alone.done;
