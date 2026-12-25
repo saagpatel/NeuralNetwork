@@ -62,7 +62,7 @@ The app exports a static site and performs model training in the browser. Instal
 
 ### Known risks
 
-- The default "Drawn here" set needs no download. The default MNIST and Fashion-MNIST downloads return 404. For local training, place the four uncompressed IDX files in `public/datasets/` and set `NEXT_PUBLIC_DATASET_BASE_URL=/datasets` before starting or building the app. Name the files with the prefix `mnist_` or `fashion_mnist_` and the suffixes `train_images`, `train_labels`, `test_images`, and `test_labels`.
+- Once the page has loaded, training on the default "Drawn here" set needs no network. The default MNIST and Fashion-MNIST downloads return 404. For local training, place the four uncompressed IDX files in `public/datasets/` and set `NEXT_PUBLIC_DATASET_BASE_URL=/datasets` before starting or building the app. Name the files with the prefix `mnist_` or `fashion_mnist_` and the suffixes `train_images`, `train_labels`, `test_images`, and `test_labels`.
 - The CIFAR-10 loader expects 10,000 training records and 2,000 test records. The preparation script writes 50,000 and 10,000 respectively, so the loader rejects its files unless you trim each split to the expected count (3,073 bytes per record).
 - Regularization controls are preserved, but L1/L2 are not currently applied to model kernels.
 - Hosted CI, branch protection, and deployment state are not established by local checks.

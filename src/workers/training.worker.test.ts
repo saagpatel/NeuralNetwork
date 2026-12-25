@@ -5,7 +5,12 @@ import { buildDrawnDataset } from "@/lib/drawn-dataset";
 import type { NetworkConfig, TrainingConfig, TrainingUpdate } from "@/types";
 
 type Worker = Record<
-	"getTestSamples" | "start",
+	| "getActivationsBatch"
+	| "getTestSamples"
+	| "start"
+	| "pause"
+	| "resume"
+	| "reset",
 	(...args: unknown[]) => Promise<unknown>
 >;
 const hold = vi.hoisted(() => ({ worker: null as unknown }));
@@ -21,17 +26,17 @@ beforeAll(async () => {
 	worker = hold.worker as Worker;
 });
 
-const net: NetworkConfig = {
+const net = (units: number): NetworkConfig => ({
 	inputShape: [28, 28, 1],
 	layers: [
 		{ type: "flatten" },
 		{ type: "dropout", rate: 0.2 },
-		{ type: "dense", units: 10, activation: "softmax" },
+		{ type: "dense", units, activation: "softmax" },
 	],
-};
+});
 
-/** Train on 200 digits for 2 epochs and return the weights it ends with. */
-async function train(change: Partial<TrainingConfig> = {}) {
+/** A run on 200 digits, 3 batches an epoch, reporting every batch. */
+function run(change: Partial<TrainingConfig> = {}, units = 10) {
 	const updates: TrainingUpdate[] = [];
 	const [onComplete, onError] = [vi.fn(), vi.fn()];
 	const config = {
@@ -41,29 +46,138 @@ async function train(change: Partial<TrainingConfig> = {}) {
 		...change,
 	};
 	const update = (u: TrainingUpdate) => updates.push(u);
-	await worker.start(
-		...[net, config, "drawn", 1, update],
+	const done = worker.start(
+		...[net(units), config, "drawn", 1, update],
 		...[onComplete, onError, () => undefined],
 	);
-	expect(onError).not.toHaveBeenCalled();
-	expect(onComplete).toHaveBeenCalledOnce();
-	return updates.at(-1)?.weightSnapshots.map((s) => [s.weights, s.biases]);
+	return { updates, onComplete, onError, done };
+}
+
+/** What a run ended with. Layer names count up, so they are left out. */
+function result(updates: TrainingUpdate[]) {
+	const last = updates.at(-1);
+	const weights = last?.weightSnapshots.map((s) => [s.weights, s.biases]);
+	return { weights };
 }
 
 describe("training worker", { timeout: 30_000 }, () => {
-	it("ends on the same weights for the same seed, and only then", async () => {
-		const first = await train();
-		expect(first).toHaveLength(1);
-		expect(await train()).toEqual(first);
-		expect(await train({ seed: 2 })).not.toEqual(first);
+	it("gives the same weights for the same seed, with dropout", async () => {
+		const ends = [];
+		for (let i = 0; i < 2; i++) {
+			const { updates, onComplete, done } = run();
+			await done;
+			expect(onComplete).toHaveBeenCalledOnce();
+			ends.push(result(updates));
+		}
+		expect(ends[0].weights).toHaveLength(1);
+		expect(ends[1]).toEqual(ends[0]);
+		const other = run({ seed: 2 });
+		await other.done;
+		expect(result(other.updates).weights).not.toEqual(ends[0].weights);
 	});
 
 	it("draws its digits with the seed and pen of the run", async () => {
 		const pen = { seed: 5, wobble: 0.2, slant: -0.3, thickness: 1.4 };
-		await train(pen);
+		await run(pen).done;
 		const { xs } = (await worker.getTestSamples(3)) as { xs: number[][][][] };
 		const config = { ...DEFAULT_TRAINING_CONFIG, ...pen };
 		const { testImages } = buildDrawnDataset(config);
 		expect(xs.flat(3)).toEqual(Array.from(testImages.subarray(0, 3 * 784)));
+	});
+
+	it("fits every digit but the validation ones, in a new order each epoch", async () => {
+		const pixels = (data: Float32Array) =>
+			Array.from({ length: data.length / 784 }, (_, i) =>
+				data.subarray(i * 784, (i + 1) * 784).join(),
+			);
+		const fits: { fitted: string[]; held: string[]; labels: number[] }[] = [];
+		const real = tf.LayersModel.prototype.fit;
+		const spy = vi
+			.spyOn(tf.LayersModel.prototype, "fit")
+			.mockImplementation(function (this: tf.LayersModel, x, y, args) {
+				const [valX] = args?.validationData as tf.Tensor[];
+				fits.push({
+					fitted: pixels((x as tf.Tensor).dataSync() as Float32Array),
+					held: pixels(valX.dataSync() as Float32Array),
+					labels: Array.from((y as tf.Tensor).argMax(-1).dataSync()),
+				});
+				expect(args?.shuffle).toBe(false); // the order given is the order used
+				return real.call(this, x, y, args);
+			});
+		await run().done;
+		spy.mockRestore();
+
+		const drawn = pixels(
+			buildDrawnDataset(DEFAULT_TRAINING_CONFIG).trainImages.subarray(
+				0,
+				200 * 784,
+			),
+		);
+		expect(fits).toHaveLength(2);
+		for (const { fitted, held, labels } of fits) {
+			expect(held).toEqual(drawn.slice(160));
+			expect([...fitted].sort()).toEqual(drawn.slice(0, 160).sort());
+			expect(fitted).not.toEqual(drawn.slice(0, 160));
+			// Each digit kept its own label: digit i is drawn as i modulo 10.
+			expect(labels).toEqual(fitted.map((d) => drawn.indexOf(d) % 10));
+		}
+		expect(fits[1].fitted).not.toEqual(fits[0].fitted);
+	});
+
+	it("reset ends the run, forgets its network, and the next run is untouched", async () => {
+		const alone = run();
+		await alone.done;
+
+		// Epochs this short end before TF.js would let a message in.
+		const old = run({ epochs: 200, seed: 7, maxTrainSamples: 20 });
+		await vi.waitFor(
+			() => expect(old.updates.length).toBeGreaterThan(1),
+			15_000,
+		);
+		await worker.reset();
+		expect(await worker.getActivationsBatch([0])).toEqual([]);
+		const next = run(); // starts while the old one is still winding down
+		await Promise.all([old.done, next.done]);
+		expect(old.onComplete).not.toHaveBeenCalled();
+		expect(old.onError).not.toHaveBeenCalled();
+		expect(result(next.updates)).toEqual(result(alone.updates));
+	});
+
+	it("pause holds within an epoch, and reset ends a paused run", async () => {
+		const paused = run({ maxTrainSamples: 6000, batchSize: 16 }); // 300 batches
+		await vi.waitFor(
+			() => expect(paused.updates.length).toBeGreaterThan(1),
+			15_000,
+		);
+		await worker.pause();
+		await new Promise((r) => setTimeout(r, 300)); // the batch under way may end
+		const count = paused.updates.length;
+		await new Promise((r) => setTimeout(r, 500));
+		expect(paused.updates.length).toBe(count);
+		await worker.resume();
+		await vi.waitFor(
+			() => expect(paused.updates.length).toBeGreaterThan(count),
+			15_000,
+		);
+		await worker.pause();
+		await worker.reset();
+		await paused.done;
+		expect(paused.updates.length).toBeLessThan(300);
+		expect(paused.onComplete).not.toHaveBeenCalled();
+	});
+
+	it("frees its tensors after a run, a look at it and a failed run", async () => {
+		await run().done;
+		const before = tf.memory().numTensors;
+		await run().done;
+		await worker.getTestSamples(20);
+		expect(await worker.getActivationsBatch([0, 1])).toHaveLength(2);
+		expect(tf.memory().numTensors).toBe(before);
+		for (let i = 0; i < 2; i++) {
+			const { onError, done } = run({}, 11); // 11 outputs for 10 digits
+			await done;
+			expect(onError).toHaveBeenCalledOnce();
+		}
+		expect(tf.memory().numTensors).toBe(before);
 	});
 });

@@ -1,14 +1,20 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { TUTORIALS } from "@/constants/tutorials";
+import { useResultsFit } from "@/lib/run-setup";
 import { encodeState, setHashParam } from "@/lib/url-state";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import type { RightPanelTab } from "@/stores/ui-store";
 import { useUIStore } from "@/stores/ui-store";
-import { terminateTrainingWorker } from "@/workers/training.api";
+import {
+	getTrainingWorker,
+	terminateTrainingWorker,
+} from "@/workers/training.api";
+// Plain imports: a tab loaded on demand would crash the page when offline.
+import { ActivationViewer } from "./ActivationViewer";
+import { ConfusionMatrix } from "./ConfusionMatrix";
 import { DatasetSelector } from "./DatasetSelector";
 import { DrawnSettings } from "./DrawnSettings";
 import { HyperparamPanel } from "./HyperparamPanel";
@@ -19,18 +25,6 @@ import { SharedConfigHydrator } from "./SharedConfigHydrator";
 import { SidePanel, usePhone } from "./SidePanel";
 import { TrainingControls } from "./TrainingControls";
 import { TutorialOverlay } from "./TutorialOverlay";
-
-const ConfusionMatrix = dynamic(
-	() =>
-		import("./ConfusionMatrix").then((m) => ({ default: m.ConfusionMatrix })),
-	{ ssr: false },
-);
-
-const ActivationViewer = dynamic(
-	() =>
-		import("./ActivationViewer").then((m) => ({ default: m.ActivationViewer })),
-	{ ssr: false },
-);
 
 export function PlaygroundShell() {
 	const darkMode = useUIStore((s) => s.darkMode);
@@ -47,6 +41,8 @@ export function PlaygroundShell() {
 	const inputShape = useArchitectureStore((s) => s.inputShape);
 	const datasetId = useTrainingStore((s) => s.datasetId);
 	const trainingConfig = useTrainingStore((s) => s.trainingConfig);
+	const runId = useTrainingStore((s) => s.runId);
+	const fits = useResultsFit();
 
 	const [shareToast, setShareToast] = useState(false);
 	const [shareError, setShareError] = useState<string | null>(null);
@@ -73,8 +69,9 @@ export function PlaygroundShell() {
 		else toggleMetricsPanel();
 	}
 
-	// Terminate the training worker on unmount.
+	// Load the training worker now, so Train still works if the network drops.
 	useEffect(() => {
+		getTrainingWorker();
 		return () => {
 			terminateTrainingWorker();
 		};
@@ -342,9 +339,18 @@ export function PlaygroundShell() {
 						</div>
 						{/* Tab content */}
 						<div className="flex-1 overflow-hidden">
-							{rightPanelTab === "loss" && <LossCurveChart />}
-							{rightPanelTab === "confusion" && <ConfusionMatrix />}
-							{rightPanelTab === "activations" && <ActivationViewer />}
+							{!fits && (
+								<p role="status" className="p-3 text-xs text-amber-300">
+									You changed the network after the last run. Train to get
+									results for this one, or change it back to see the old ones.
+								</p>
+							)}
+							{fits && rightPanelTab === "loss" && <LossCurveChart />}
+							{fits && rightPanelTab === "confusion" && <ConfusionMatrix />}
+							{/* A new run starts with a new viewer, so no old sample stays. */}
+							{fits && rightPanelTab === "activations" && (
+								<ActivationViewer key={runId} />
+							)}
 						</div>
 					</div>
 				</SidePanel>
