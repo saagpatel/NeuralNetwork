@@ -3,6 +3,8 @@ import { PIXEL_FIXTURES } from "./drawn-digits.fixtures";
 import {
 	DIGIT_PIXELS,
 	DIGIT_SIZE,
+	INK_BOX,
+	INK_REACH,
 	drawDigit,
 	generateDrawnSet,
 	hashBytes,
@@ -40,34 +42,43 @@ describe("drawn digits", () => {
 		]);
 	});
 
-	it("keeps ink in a 20 pixel box centered by mass", () => {
-		for (let label = 0; label < 10; label++) {
-			for (let n = 0; n < 20; n++) {
-				const img = drawDigit(label, mixSeed(3, n * 10 + label));
-				let mass = 0;
-				let sx = 0;
-				let sy = 0;
-				let minX = DIGIT_SIZE;
-				let maxX = 0;
-				let minY = DIGIT_SIZE;
-				let maxY = 0;
-				img.forEach((v, i) => {
-					if (v === 0) return;
-					const x = i % DIGIT_SIZE;
-					const y = Math.floor(i / DIGIT_SIZE);
-					mass += v;
-					sx += v * (x + 0.5);
-					sy += v * (y + 0.5);
-					minX = Math.min(minX, x);
-					maxX = Math.max(maxX, x);
-					minY = Math.min(minY, y);
-					maxY = Math.max(maxY, y);
-				});
-				expect(mass).toBeGreaterThan(255 * 20);
-				expect(Math.max(maxX - minX, maxY - minY)).toBeLessThanOrEqual(22);
-				expect(Math.abs(sx / mass - 14)).toBeLessThan(1.5);
-				expect(Math.abs(sy / mass - 14)).toBeLessThan(1.5);
-			}
+	it("keeps ink within 22 pixels, centered by mass, at every pen setting", () => {
+		const pens = [
+			undefined,
+			{ wobble: 1, slant: 0.5, thickness: 1.6 },
+			{ wobble: 1, slant: -0.5, thickness: 0.6 },
+			{ wobble: 0, slant: -0.5, thickness: 0.6 },
+			{ wobble: 0, slant: 0, thickness: 1.6 },
+		];
+		const draws = pens.flatMap((pen) =>
+			Array.from({ length: 400 }, (_, n) =>
+				drawDigit(n % 10, mixSeed(3, n), pen),
+			),
+		);
+		draws.push(drawDigit(2, 1285651844)); // 21 pixels tall
+		for (const img of draws) {
+			let mass = 0;
+			let sx = 0;
+			let sy = 0;
+			const xs = new Set<number>();
+			const ys = new Set<number>();
+			img.forEach((v, i) => {
+				if (v === 0) return;
+				const x = i % DIGIT_SIZE;
+				const y = Math.floor(i / DIGIT_SIZE);
+				mass += v;
+				sx += v * (x + 0.5);
+				sy += v * (y + 0.5);
+				xs.add(x);
+				ys.add(y);
+			});
+			const side = (s: Set<number>) => Math.max(...s) - Math.min(...s) + 1;
+			const longest = Math.max(side(xs), side(ys));
+			expect(longest).toBeLessThanOrEqual(INK_REACH);
+			expect(longest).toBeGreaterThanOrEqual(INK_BOX - 1);
+			expect(mass).toBeGreaterThan(255 * 20);
+			expect(Math.abs(sx / mass - 14)).toBeLessThan(1.5);
+			expect(Math.abs(sy / mass - 14)).toBeLessThan(1.5);
 		}
 	});
 });
