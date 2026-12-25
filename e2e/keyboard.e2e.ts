@@ -39,9 +39,13 @@ test("build, train, score, prune and read results with the keyboard only", async
 	);
 	expect(outline).not.toBe("none");
 	await page.keyboard.press("Enter");
+	// The button changes to Pause and back, and keeps the focus.
+	const run = page.getByRole("button", { name: /^(Train|Pause)$/ });
+	await expect(run).toBeFocused();
 	await expect(page.getByText("Complete", { exact: true })).toBeVisible({
 		timeout: 300_000,
 	});
+	await expect(run).toBeFocused();
 
 	// Read the scores, then ask for the sealed one.
 	await expect(page.getByTestId("drawn-score")).toContainText("%");

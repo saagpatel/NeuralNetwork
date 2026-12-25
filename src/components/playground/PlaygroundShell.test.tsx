@@ -121,6 +121,10 @@ it("holds a tour step that changes the network until the run ends", async () => 
 		screen.getByRole<HTMLButtonElement>("button", { name: "Next" }).disabled,
 	).toBe(true);
 	act(() => training().setStatus("complete"));
+	// The fresh results stay until Next.
+	expect(screen.getByText("Your run is over")).not.toBeNull();
+	expect(layers()).toBe(before);
+	await press("Next");
 	expect(screen.getByText(/We've loaded the Simple CNN/)).not.toBeNull();
 	expect(layers()).not.toBe(before);
 
@@ -130,6 +134,8 @@ it("holds a tour step that changes the network until the run ends", async () => 
 	tour("why-overfitting-happens");
 	expect(useUIStore.getState().overfittingMode).toBe(false);
 	await press("Reset");
+	expect(useUIStore.getState().overfittingMode).toBe(false);
+	await press("Next");
 	expect(useUIStore.getState().overfittingMode).toBe(true);
 });
 
