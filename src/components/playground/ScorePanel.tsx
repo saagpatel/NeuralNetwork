@@ -77,8 +77,8 @@ export function ScorePanel() {
 				</span>
 			</div>
 			<p className="text-[10px] text-slate-400">
-				The sealed set is 1,797 scans from 13 other writers. It is
-				scored only when you press the button.
+				The sealed set is 1,797 scans from 13 other writers. It is scored only
+				when you press the button.
 			</p>
 		</section>
 	);
