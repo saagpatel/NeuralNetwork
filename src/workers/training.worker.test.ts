@@ -18,6 +18,7 @@ const hold = vi.hoisted(() => ({ worker: null as unknown }));
 vi.mock("comlink", () => ({ expose: (api: unknown) => (hold.worker = api) }));
 vi.mock("@/lib/backend-selector", () => ({
 	initTFBackend: async () => "cpu",
+	onGraphicsLost: () => undefined,
 }));
 
 let worker: Worker;
@@ -76,6 +77,12 @@ describe("training worker", { timeout: 30_000 }, () => {
 		const other = run({ seed: 2 });
 		await other.done;
 		expect(result(other.updates).weights).not.toEqual(ends[0].weights);
+	});
+
+	it("scores the sealed set with the weights it trained", async () => {
+		// Untrained, this network gets about one digit in ten.
+		await run({ maxTrainSamples: 1000, epochs: 3, learningRate: 0.01 }).done;
+		expect(await worker.scoreSealed()).toBeGreaterThan(40);
 	});
 
 	it("draws its digits with the seed and pen of the run", async () => {

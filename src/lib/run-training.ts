@@ -1,11 +1,12 @@
 import * as Comlink from "comlink";
 import { validateArchitecture } from "@/lib/architecture-validator";
 import { saveBestReal } from "@/lib/best-real";
+import { networkKey, setupOf } from "@/lib/run-setup";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
 import type { TrainingUpdate } from "@/types";
-import { getTrainingWorker } from "@/workers/training.api";
+import { getTrainingWorker, renewTrainingWorker } from "@/workers/training.api";
 
 interface FinalMetrics {
 	trainLoss: number;
@@ -60,19 +61,20 @@ function onComplete(metrics: FinalMetrics) {
  * the end, false if it failed, or was reset or replaced by a newer run.
  */
 export async function startTraining(): Promise<boolean> {
-	const { layers, inputShape } = useArchitectureStore.getState();
+	const setup = setupOf({
+		...useArchitectureStore.getState(),
+		...useTrainingStore.getState(),
+		...useUIStore.getState(),
+	});
+	const { layers, inputShape, datasetId, config } = setup;
 	if (
 		validateArchitecture(layers, inputShape).some((e) => e.severity === "error")
 	)
 		return false;
 
-	const store = useTrainingStore.getState();
-	const { snapshotEveryNBatches, overfittingMode } = useUIStore.getState();
-	const config = overfittingMode
-		? { ...store.trainingConfig, maxTrainSamples: 500, epochs: 50 }
-		: store.trainingConfig;
 	// This takes down the old results: they belong to the network it replaces.
-	const runId = store.beginRun(config.epochs);
+	const store = useTrainingStore.getState();
+	const runId = store.beginRun(config.epochs, networkKey(setup));
 	const current = () => useTrainingStore.getState().runId === runId;
 	// A run that was reset or replaced can still send news. Drop it.
 	const whileCurrent = <T>(handle: (value: T) => void) =>
@@ -80,12 +82,16 @@ export async function startTraining(): Promise<boolean> {
 			if (current()) handle(value);
 		});
 
+	const failed = () =>
+		current() && useTrainingStore.getState().status === "error";
+
 	try {
-		await getTrainingWorker().api.start(
+		const { api, failure } = getTrainingWorker();
+		const run = api.start(
 			{ layers, inputShape },
 			config,
-			store.datasetId,
-			snapshotEveryNBatches,
+			datasetId,
+			useUIStore.getState().snapshotEveryNBatches,
 			whileCurrent(onUpdate),
 			whileCurrent(onComplete),
 			whileCurrent((msg: string) => useTrainingStore.getState().setError(msg)),
@@ -93,14 +99,15 @@ export async function startTraining(): Promise<boolean> {
 				useTrainingStore.getState().setDatasetLoadProgress(p),
 			),
 		);
-		return current() && useTrainingStore.getState().status === "complete";
+		await Promise.race([run, failure]);
 	} catch (err) {
 		if (current())
 			useTrainingStore
 				.getState()
 				.setError(err instanceof Error ? err.message : String(err));
-		return false;
 	}
+	if (failed()) void renewTrainingWorker(failed);
+	return current() && useTrainingStore.getState().status === "complete";
 }
 
 /** Pause or resume. Status first: if the run ends meanwhile, "complete" has the last word. */
