@@ -4,7 +4,12 @@ import { saveBestReal } from "@/lib/best-real";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
-import type { PruneReading, TrainingConfig, TrainingUpdate } from "@/types";
+import type {
+	DatasetId,
+	LayerConfig,
+	TrainingConfig,
+	TrainingUpdate,
+} from "@/types";
 import { getTrainingWorker } from "@/workers/training.api";
 
 /** How much of the network is cut at each point of the prune chart. */
@@ -58,24 +63,63 @@ function onComplete(metrics: FinalMetrics) {
 	});
 }
 
+/** Everything that decides how a run goes. Read once, so nothing can change under it. */
+export interface RunSetup {
+	layers: LayerConfig[];
+	inputShape: number[];
+	datasetId: DatasetId;
+	config: TrainingConfig;
+}
+
+type Choices = Pick<RunSetup, "layers" | "inputShape" | "datasetId"> & {
+	trainingConfig: TrainingConfig;
+	overfittingMode: boolean;
+};
+
+export function setupOf(choices: Choices): RunSetup {
+	const { layers, inputShape, datasetId, trainingConfig } = choices;
+	const config = choices.overfittingMode
+		? { ...trainingConfig, maxTrainSamples: 500, epochs: 50 }
+		: trainingConfig;
+	return { layers, inputShape, datasetId, config };
+}
+
+const currentSetup = () =>
+	setupOf({
+		...useArchitectureStore.getState(),
+		...useTrainingStore.getState(),
+		...useUIStore.getState(),
+	});
+
+/** Two setups with the same key differ at most in the kind of regularization. */
+export const setupKey = ({ config, ...rest }: RunSetup) =>
+	JSON.stringify([rest, { ...config, regularization: "" }]);
+
+const messageOf = (err: unknown) =>
+	err instanceof Error ? err.message : String(err);
+
+/** Train with the current settings. */
+export const startTraining = () => train(currentSetup(), false);
+
 /**
- * Train with the current settings. Resolves when the run ends: true if it ran to
- * the end, false if it failed, or was reset or replaced by a newer run.
+ * Resolves when the run ends: true if it ran to the end and was scored, false if
+ * something failed, or if it was reset or replaced by a newer run.
  */
-export async function startTraining(): Promise<boolean> {
-	const { layers, inputShape } = useArchitectureStore.getState();
+async function train(setup: RunSetup, comparing: boolean): Promise<boolean> {
+	const { layers, inputShape, datasetId, config } = setup;
 	if (
 		validateArchitecture(layers, inputShape).some((e) => e.severity === "error")
 	)
 		return false;
 
 	const store = useTrainingStore.getState();
-	const { snapshotEveryNBatches, overfittingMode } = useUIStore.getState();
-	const config = overfittingMode
-		? { ...store.trainingConfig, maxTrainSamples: 500, epochs: 50 }
-		: store.trainingConfig;
 	// This takes down the old results: they belong to the network it replaces.
-	const runId = store.beginRun(config.epochs);
+	const kind = config.regularization;
+	const runId = store.beginRun(
+		config.epochs,
+		datasetId,
+		comparing ? kind : null,
+	);
 	const current = () => useTrainingStore.getState().runId === runId;
 	// A run that was reset or replaced can still send news. Drop it.
 	const whileCurrent = <T>(handle: (value: T) => void) =>
@@ -87,8 +131,8 @@ export async function startTraining(): Promise<boolean> {
 		await getTrainingWorker().api.start(
 			{ layers, inputShape },
 			config,
-			store.datasetId,
-			snapshotEveryNBatches,
+			datasetId,
+			useUIStore.getState().snapshotEveryNBatches,
 			whileCurrent(onUpdate),
 			whileCurrent(onComplete),
 			whileCurrent((msg: string) => useTrainingStore.getState().setError(msg)),
@@ -96,18 +140,26 @@ export async function startTraining(): Promise<boolean> {
 				useTrainingStore.getState().setDatasetLoadProgress(p),
 			),
 		);
-		const finished = () =>
-			current() && useTrainingStore.getState().status === "complete";
-		if (!finished()) return false;
+	} catch (err) {
+		if (current()) useTrainingStore.getState().setError(messageOf(err));
+		return false;
+	}
+
+	const finished = () =>
+		current() && useTrainingStore.getState().status === "complete";
+	if (!finished()) return false;
+	try {
 		const points = await getTrainingWorker().api.pruneScores(PRUNE_FRACTIONS);
 		if (!finished()) return false;
-		if (points) keepPruneCurve(config, points);
+		if (points) {
+			const curve = { rate: config.regularizationRate, points };
+			store.setPruneCurve(kind, curve, setupKey(setup));
+			store.setPruned(points[0]); // nothing cut yet: the slider starts at 0
+		}
 		return true;
 	} catch (err) {
-		if (current())
-			useTrainingStore
-				.getState()
-				.setError(err instanceof Error ? err.message : String(err));
+		// The network is trained and its scores stand. Only the pruning is missing.
+		if (current()) store.setPruneError(messageOf(err));
 		return false;
 	}
 }
@@ -127,22 +179,20 @@ export async function resetTraining(): Promise<void> {
 	await getTrainingWorker().api.reset();
 }
 
-/** Keep how the finished network scored at each pruning level. */
-function keepPruneCurve(config: TrainingConfig, points: PruneReading[]) {
-	const store = useTrainingStore.getState();
-	store.setPruneCurve(config.regularization, {
-		rate: config.regularizationRate,
-		points,
-	});
-	store.setPruned(points[0]); // nothing cut yet: the slider starts at 0
-}
+/** Goes up with each comparison, so an older one that is ending leaves the new one alone. */
+let comparison = 0;
 
-/** Train once each with no penalty, L1 and L2, so the prune chart has all three lines. */
+/**
+ * Train once each with no penalty, L1 and L2, so the prune chart has all three
+ * lines. All three use the settings of this moment. The menu keeps its choice.
+ */
 export async function compareRegularizers(): Promise<void> {
-	const first = useTrainingStore.getState().trainingConfig.regularization;
-	for (const kind of ["none", "l1", "l2"] as const) {
-		useTrainingStore.getState().updateTrainingConfig({ regularization: kind });
-		if (!(await startTraining())) break;
+	const setup = currentSetup();
+	const mine = ++comparison;
+	useTrainingStore.getState().clearPruneCurves();
+	for (const regularization of ["none", "l1", "l2"] as const) {
+		const config = { ...setup.config, regularization };
+		if (!(await train({ ...setup, config }, true))) break;
 	}
-	useTrainingStore.getState().updateTrainingConfig({ regularization: first });
+	if (mine === comparison) useTrainingStore.getState().endComparison();
 }

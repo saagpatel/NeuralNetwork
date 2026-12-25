@@ -5,7 +5,7 @@ import { Slider } from "@/components/ui/Slider";
 import { drawParamsOf, inkToFloats } from "@/lib/drawn-dataset";
 import { DIGIT_SIZE, generateDrawnSet } from "@/lib/drawn-digits";
 import { scoringSet } from "@/lib/scoring";
-import { useTrainingStore } from "@/stores/training-store";
+import { settingsLocked, useTrainingStore } from "@/stores/training-store";
 
 const CELL = 26;
 
@@ -32,10 +32,9 @@ function paintRow(
 
 export function DrawnSettings() {
 	const config = useTrainingStore((s) => s.trainingConfig);
-	const status = useTrainingStore((s) => s.status);
 	const update = useTrainingStore((s) => s.updateTrainingConfig);
 	const canvas = useRef<HTMLCanvasElement>(null);
-	const disabled = ["loading", "training", "paused"].includes(status);
+	const disabled = useTrainingStore(settingsLocked);
 	const { wobble, slant, thickness } = drawParamsOf(config);
 	const seed = config.seed ?? 1;
 

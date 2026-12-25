@@ -3,8 +3,10 @@
 import { useRef } from "react";
 import { Button } from "@/components/ui/Button";
 import { Slider } from "@/components/ui/Slider";
-import { compareRegularizers } from "@/lib/run-training";
-import { useTrainingStore } from "@/stores/training-store";
+import { compareRegularizers, setupKey, setupOf } from "@/lib/run-training";
+import { useArchitectureStore } from "@/stores/architecture-store";
+import { settingsLocked, useTrainingStore } from "@/stores/training-store";
+import { useUIStore } from "@/stores/ui-store";
 import { getTrainingWorker } from "@/workers/training.api";
 import { PruneChart } from "./PruneChart";
 
@@ -14,12 +16,28 @@ export function PrunePanel() {
 	const status = useTrainingStore((s) => s.status);
 	const fraction = useTrainingStore((s) => s.pruneFraction);
 	const pruned = useTrainingStore((s) => s.pruned);
-	const curves = useTrainingStore((s) => s.pruneCurves);
+	const pruneError = useTrainingStore((s) => s.pruneError);
+	const comparing = useTrainingStore((s) => s.comparing);
+	const locked = useTrainingStore(settingsLocked);
+	const allCurves = useTrainingStore((s) => s.pruneCurves);
+	const pruneSetup = useTrainingStore((s) => s.pruneSetup);
+	const trainingConfig = useTrainingStore((s) => s.trainingConfig);
+	const layers = useArchitectureStore((s) => s.layers);
+	const inputShape = useArchitectureStore((s) => s.inputShape);
+	const overfittingMode = useUIStore((s) => s.overfittingMode);
+	// Curves made with other settings do not compare with what would run now.
+	const now = {
+		layers,
+		inputShape,
+		datasetId,
+		trainingConfig,
+		overfittingMode,
+	};
+	const curves = setupKey(setupOf(now)) === pruneSetup ? allCurves : {};
 	const busy = useRef(false);
 
 	const ready =
 		status === "complete" && datasetId === "drawn" && runDataset === "drawn";
-	const running = status === "training" || status === "loading";
 
 	// One check at a time. If the slider moves meanwhile, only the last value runs next.
 	async function cut(next: number) {
@@ -37,6 +55,8 @@ export function PrunePanel() {
 				if (reading) store().setPruned(reading);
 				if (store().pruneFraction === pruneFraction) return;
 			}
+		} catch (err) {
+			store().setPruneError(err instanceof Error ? err.message : String(err));
 		} finally {
 			busy.current = false;
 		}
@@ -69,18 +89,25 @@ export function PrunePanel() {
 			>
 				{ready && pruned
 					? `Kept ${pruned.kept.toLocaleString("en-US")} of ${pruned.total.toLocaleString("en-US")} connections. Real score ${pruned.score.toFixed(1)}%.`
-					: ready
+					: ready && !pruneError
 						? "Scoring the network…"
 						: "Train on Drawn here to use the slider."}
 			</p>
+			{pruneError && (
+				<p role="alert" className="text-xs text-red-400">
+					Training finished, but pruning could not be scored: {pruneError}
+				</p>
+			)}
 			<PruneChart curves={curves} fraction={fraction} />
 			<Button
 				variant="secondary"
 				size="sm"
-				disabled={running || datasetId !== "drawn"}
+				disabled={locked || datasetId !== "drawn"}
 				onClick={compareRegularizers}
 			>
-				Train plain, L1 and L2
+				{comparing === null
+					? "Train plain, L1 and L2"
+					: `Training ${{ none: "plain", l1: "L1", l2: "L2" }[comparing]}…`}
 			</Button>
 			<p className="text-[10px] text-slate-400">
 				Trains three networks, one after another, with your settings. L1 and L2
