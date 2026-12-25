@@ -108,6 +108,8 @@ export interface TrainingUpdate {
 	weightSnapshots: WeightSnapshot[];
 	activationSnapshots: ActivationSnapshot[] | null; // optional, every N epochs
 	confusionMatrix?: number[][]; // 10×10, present only at epoch-end
+	drawnScore?: number | null; // percent right on fresh drawn digits, epoch-end
+	realScore?: number | null; // percent right on the visible real digits
 	elapsedMs: number;
 }
 

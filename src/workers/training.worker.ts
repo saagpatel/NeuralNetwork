@@ -3,10 +3,17 @@ import "@tensorflow/tfjs-backend-webgpu";
 import * as tf from "@tensorflow/tfjs";
 import * as Comlink from "comlink";
 import { buildActivationModel } from "@/lib/activation-extractor";
-import { initTFBackend, onGraphicsLost } from "@/lib/backend-selector";
+import {
+	checkGraphics,
+	initTFBackend,
+	onGraphicsLost,
+} from "@/lib/backend-selector";
 import { loadDataset } from "@/lib/dataset-loader";
 import { makeRng, mixSeed } from "@/lib/drawn-digits";
 import { compileModel } from "@/lib/model-compiler";
+import { SEALED_PACK } from "@/lib/real-digits-sealed";
+import { VISIBLE_PACK } from "@/lib/real-digits-visible";
+import { accuracyPercent, scoringSet } from "@/lib/scoring";
 import { extractWeights } from "@/lib/weight-extractor";
 import type {
 	DatasetId,
@@ -34,6 +41,7 @@ interface TrainingWorkerAPI {
 	getActivations(sampleIndex: number): Promise<LayerActivation[]>;
 	getActivationsBatch(sampleIndices: number[]): Promise<LayerActivation[][]>;
 	getTestSamples(n: number): Promise<{ xs: number[][][]; ys: number[] }>;
+	scoreSealed(): Promise<number | null>;
 }
 
 interface FinalMetrics {
@@ -53,6 +61,7 @@ const state = {
 	networkConfig: null as NetworkConfig | null,
 	trainingConfig: null as TrainingConfig | null,
 	weightSnapshots: null as ReturnType<typeof extractWeights> | null,
+	scored: false,
 };
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -105,6 +114,7 @@ function disposeState() {
 	state.networkConfig = null;
 	state.trainingConfig = null;
 	state.weightSnapshots = null;
+	state.scored = false;
 }
 
 const worker: TrainingWorkerAPI = {
@@ -190,6 +200,11 @@ const worker: TrainingWorkerAPI = {
 			ysTestFlatCached.dispose();
 			model = compileModel(networkConfig, trainingConfig);
 
+			// Drawn digits are scored on the drawn test set and on real digits.
+			const scored = datasetId === "drawn" && pixelsPerImage === 784;
+			const realSet = scored ? scoringSet("visible", VISIBLE_PACK) : null;
+			const drawnSet = { images: testImages, labels: testLabels };
+
 			// Hold out the last part for validation, then shuffle the rest each
 			// epoch from the seed. TF.js would shuffle with Math.random.
 			const fitCount = Math.floor(
@@ -211,7 +226,7 @@ const worker: TrainingWorkerAPI = {
 				testAccuracy: 0,
 			};
 
-			// Train epoch by epoch, so each one gets its own shuffle
+			// Train epoch by epoch, so each one gets its own shuffle and scores
 			for (let epoch = 0; epoch < trainingConfig.epochs; epoch++) {
 				let batchCount = 0;
 
@@ -302,7 +317,14 @@ const worker: TrainingWorkerAPI = {
 								activationSnapshots: null,
 								confusionMatrix,
 								elapsedMs: Date.now() - startTime,
+								drawnScore: scored
+									? accuracyPercent(model!, drawnSet, inputShape)
+									: null,
+								realScore: realSet
+									? accuracyPercent(model!, realSet, inputShape)
+									: null,
 							};
+							await checkGraphics();
 							onUpdate(update);
 
 							finalMetrics = {
@@ -321,19 +343,23 @@ const worker: TrainingWorkerAPI = {
 				if (cancelled()) return;
 			}
 
+			// Run final evaluation on test set
+			const evalResult = model.evaluate(xsTestRaw, ysTestCached) as tf.Scalar[];
+			tensors.push(...evalResult);
+			finalMetrics.testLoss = evalResult[0].dataSync()[0] ?? 0;
+			finalMetrics.testAccuracy = evalResult[1].dataSync()[0] ?? 0;
+			const weights = extractWeights(model);
+			await checkGraphics();
+			if (cancelled()) return;
+
 			// Preserve plain arrays for post-training inspection; release TF tensors below.
 			state.testImages = testImages;
 			state.testLabels = testLabels;
 			state.inputShape = [...inputShape];
 			state.networkConfig = networkConfig;
 			state.trainingConfig = trainingConfig;
-			state.weightSnapshots = extractWeights(model);
-
-			// Run final evaluation on test set
-			const evalResult = model.evaluate(xsTestRaw, ysTestCached) as tf.Scalar[];
-			tensors.push(...evalResult);
-			finalMetrics.testLoss = evalResult[0].dataSync()[0] ?? 0;
-			finalMetrics.testAccuracy = evalResult[1].dataSync()[0] ?? 0;
+			state.weightSnapshots = weights;
+			state.scored = scored;
 
 			// Tensor data for post-training inspection is kept as plain arrays.
 			await onComplete(finalMetrics);
@@ -420,6 +446,19 @@ const worker: TrainingWorkerAPI = {
 		} finally {
 			samples?.dispose();
 			outputList.forEach((tensor) => tensor.dispose());
+			disposeModel(model);
+		}
+	},
+
+	async scoreSealed(): Promise<number | null> {
+		const model = state.scored ? rebuildModel() : null;
+		if (!model || !state.inputShape) return null;
+		try {
+			const sealed = scoringSet("sealed", SEALED_PACK);
+			const score = accuracyPercent(model, sealed, state.inputShape);
+			await checkGraphics();
+			return score;
+		} finally {
 			disposeModel(model);
 		}
 	},

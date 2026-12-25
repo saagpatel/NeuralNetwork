@@ -32,6 +32,7 @@ export interface TrainingWorkerAPI {
 	getActivations(sampleIndex: number): Promise<LayerActivation[]>;
 	getActivationsBatch(sampleIndices: number[]): Promise<LayerActivation[][]>;
 	getTestSamples(n: number): Promise<{ xs: number[][][]; ys: number[] }>;
+	scoreSealed(): Promise<number | null>;
 }
 
 interface Loaded {

@@ -168,3 +168,12 @@ it("draws a changed network without the weights of the old one", async () => {
 	act(() => training().setDataset("fashion-mnist"));
 	expect(await drawn()).toEqual(plain);
 });
+
+it("opens when the browser refuses all storage", () => {
+	vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+		throw new DOMException("denied", "SecurityError");
+	});
+	render(<PlaygroundShell />);
+	act(() => useUIStore.getState().toggleDarkMode());
+	expect(screen.getByRole("button", { name: "Train" })).not.toBeNull();
+});

@@ -8,6 +8,7 @@ An interactive neural-network playground that runs in the browser. Build dense a
 
 - Dense and convolutional network presets and a layer editor
 - "Drawn here" digits made in the browser, with nothing to download, plus loaders for MNIST, Fashion-MNIST, and CIFAR-10 if you host the files (see [data requirements](#known-risks))
+- Two scores side by side: drawn digits, and real handwriting the network never trains on
 - Canvas network visualization and D3 training charts
 - Activation inspection, confusion matrix, guided tutorials, and shareable URLs
 - IndexedDB dataset caching
@@ -77,7 +78,7 @@ The app exports a static site and performs model training in the browser. Instal
 
 The playground draws its own digits. `src/lib/drawn-digits.ts` writes each one from a few strokes with a seeded generator and paints it in plain code, so a seed gives the same bytes in every browser. `pnpm test:pixels` checks that in Chromium, Firefox and WebKit. `docs/drawn-digits-contact-sheet.png` shows 100 of them; regenerate it with `node scripts/contact-sheet.mjs`.
 
-Two packs of real handwriting are meant for scoring only, never for training. They come from the UCI Optical Recognition of Handwritten Digits data (E. Alpaydin and C. Kaynak, Bogazici University), released under CC BY 4.0: <https://archive.ics.uci.edu/dataset/80/optical+recognition+of+handwritten+digits>. The original 32 by 32 bitmaps are packed as bits in `src/lib/real-digits-visible.ts` (1,000 digits from the 30 training writers) and `src/lib/real-digits-sealed.ts` (1,797 digits from 13 other writers). `scripts/pack-real-digits.mjs` rebuilds both from the original archive.
+Real handwriting is used only for scoring, unless you add your own files. Two packs come from the UCI Optical Recognition of Handwritten Digits data (E. Alpaydin and C. Kaynak, Bogazici University), released under CC BY 4.0: <https://archive.ics.uci.edu/dataset/80/optical+recognition+of+handwritten+digits>. The original 32 by 32 bitmaps are packed as bits in `src/lib/real-digits-visible.ts` (1,000 digits from the 30 training writers) and `src/lib/real-digits-sealed.ts` (1,797 digits from 13 other writers). `scripts/pack-real-digits.mjs` rebuilds both from the original archive.
 
 ## License
 

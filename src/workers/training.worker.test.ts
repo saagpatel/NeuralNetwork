@@ -7,6 +7,7 @@ import type { NetworkConfig, TrainingConfig, TrainingUpdate } from "@/types";
 type Worker = Record<
 	| "getActivationsBatch"
 	| "getTestSamples"
+	| "scoreSealed"
 	| "start"
 	| "pause"
 	| "resume"
@@ -16,11 +17,13 @@ type Worker = Record<
 const hold = vi.hoisted(() => ({
 	worker: null as unknown,
 	loseGraphics: () => undefined as void,
+	checkGraphics: async () => undefined,
 }));
 vi.mock("comlink", () => ({ expose: (api: unknown) => (hold.worker = api) }));
 vi.mock("@/lib/backend-selector", () => ({
 	initTFBackend: async () => "cpu",
 	onGraphicsLost: (tell: () => void) => (hold.loseGraphics = tell),
+	checkGraphics: () => hold.checkGraphics(),
 }));
 
 let worker: Worker;
@@ -61,11 +64,11 @@ function run(change: Partial<TrainingConfig> = {}, units = 10) {
 function result(updates: TrainingUpdate[]) {
 	const last = updates.at(-1);
 	const weights = last?.weightSnapshots.map((s) => [s.weights, s.biases]);
-	return { weights };
+	return { weights, drawn: last?.drawnScore, real: last?.realScore };
 }
 
 describe("training worker", { timeout: 30_000 }, () => {
-	it("gives the same weights for the same seed, with dropout", async () => {
+	it("gives the same weights and scores for the same seed, with dropout", async () => {
 		const ends = [];
 		for (let i = 0; i < 2; i++) {
 			const { updates, onComplete, done } = run();
@@ -74,10 +77,17 @@ describe("training worker", { timeout: 30_000 }, () => {
 			ends.push(result(updates));
 		}
 		expect(ends[0].weights).toHaveLength(1);
+		expect(ends[0].real).toBeGreaterThan(10);
 		expect(ends[1]).toEqual(ends[0]);
 		const other = run({ seed: 2 });
 		await other.done;
 		expect(result(other.updates).weights).not.toEqual(ends[0].weights);
+	});
+
+	it("scores the sealed set with the weights it trained", async () => {
+		// Untrained, this network gets about one digit in ten.
+		await run({ maxTrainSamples: 1000, epochs: 3, learningRate: 0.01 }).done;
+		expect(await worker.scoreSealed()).toBeGreaterThan(40);
 	});
 
 	it("draws its digits with the seed and pen of the run", async () => {
@@ -131,6 +141,7 @@ describe("training worker", { timeout: 30_000 }, () => {
 	it("reset ends the run, forgets its network, and the next run is untouched", async () => {
 		const alone = run();
 		await alone.done;
+		expect(await worker.scoreSealed()).toBeGreaterThan(10);
 
 		// Epochs this short end before TF.js would let a message in.
 		const old = run({ epochs: 200, seed: 7, maxTrainSamples: 20 });
@@ -139,7 +150,7 @@ describe("training worker", { timeout: 30_000 }, () => {
 			15_000,
 		);
 		await worker.reset();
-		expect(await worker.getActivationsBatch([0])).toEqual([]);
+		expect(await worker.scoreSealed()).toBeNull();
 		const next = run(); // starts while the old one is still winding down
 		await Promise.all([old.done, next.done]);
 		expect(old.onComplete).not.toHaveBeenCalled();
@@ -170,6 +181,29 @@ describe("training worker", { timeout: 30_000 }, () => {
 		expect(paused.onComplete).not.toHaveBeenCalled();
 	});
 
+	it("gives no score once the graphics device is gone, and does not complete", async () => {
+		const gone = async () => {
+			throw new Error("lost");
+		};
+		const alive = hold.checkGraphics;
+		await run().done;
+		hold.checkGraphics = gone;
+		await expect(worker.scoreSealed()).rejects.toThrow("lost");
+		const early = run();
+		await early.done;
+		expect(early.updates.every((u) => u.valLoss === null)).toBe(true);
+		// Lost only after the last epoch was scored: two epochs, then the end.
+		let checks = 0;
+		hold.checkGraphics = () => (++checks > 2 ? gone() : alive());
+		const late = run();
+		await late.done;
+		hold.checkGraphics = alive;
+		for (const { onComplete, onError } of [early, late]) {
+			expect(onError).toHaveBeenCalledExactlyOnceWith("lost");
+			expect(onComplete).not.toHaveBeenCalled();
+		}
+	});
+
 	it("breaks out loud when the graphics device is lost, so the page drops it", async () => {
 		await run({ epochs: 1 }).done;
 		const later = vi.spyOn(globalThis, "setTimeout");
@@ -196,10 +230,11 @@ describe("training worker", { timeout: 30_000 }, () => {
 		}
 	});
 
-	it("frees its tensors after a run, a look at it and a failed run", async () => {
+	it("frees its tensors after a run, a score and a failed run", async () => {
 		await run().done;
 		const before = tf.memory().numTensors;
 		await run().done;
+		await worker.scoreSealed();
 		await worker.getTestSamples(20);
 		expect(await worker.getActivationsBatch([0, 1])).toHaveLength(2);
 		expect(tf.memory().numTensors).toBe(before);

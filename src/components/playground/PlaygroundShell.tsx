@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { TUTORIALS } from "@/constants/tutorials";
 import { useResultsFit } from "@/lib/run-setup";
+import { readStored } from "@/lib/storage";
 import { encodeState, setHashParam } from "@/lib/url-state";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
@@ -21,6 +22,7 @@ import { HyperparamPanel } from "./HyperparamPanel";
 import { LossCurveChart } from "./LossCurveChart";
 import { NetworkArchitect } from "./NetworkArchitect";
 import { NetworkCanvas } from "./NetworkCanvas";
+import { ScorePanel } from "./ScorePanel";
 import { SharedConfigHydrator } from "./SharedConfigHydrator";
 import { SidePanel, usePhone } from "./SidePanel";
 import { TrainingControls } from "./TrainingControls";
@@ -84,7 +86,7 @@ export function PlaygroundShell() {
 
 	// Hydrate dark mode preference from localStorage on mount
 	useEffect(() => {
-		const saved = localStorage.getItem("darkMode");
+		const saved = readStored("darkMode");
 		if (saved === null) return;
 		const shouldBeDark = saved === "true";
 		if (useUIStore.getState().darkMode !== shouldBeDark) {
@@ -319,6 +321,7 @@ export function PlaygroundShell() {
 					opener={metricsOpener}
 				>
 					<div className="min-w-[320px] flex flex-col h-full">
+						<ScorePanel />
 						{/* Tab bar */}
 						<div className="flex border-b border-slate-800 flex-shrink-0">
 							{TABS.map((tab) => (

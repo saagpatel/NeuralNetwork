@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as tf from "@tensorflow/tfjs";
-import { initTFBackend, onGraphicsLost } from "./backend-selector";
+import {
+	checkGraphics,
+	initTFBackend,
+	onGraphicsLost,
+} from "./backend-selector";
 
 vi.mock("@tensorflow/tfjs-backend-webgpu", () => ({}));
 vi.mock("@tensorflow/tfjs", () => ({
@@ -68,10 +72,10 @@ describe("initTFBackend", () => {
 	});
 });
 
-describe("onGraphicsLost", () => {
-	const using = (backend: unknown) =>
-		vi.mocked(tf.backend).mockReturnValue(backend as tf.KernelBackend);
+const using = (backend: unknown) =>
+	vi.mocked(tf.backend).mockReturnValue(backend as tf.KernelBackend);
 
+describe("onGraphicsLost", () => {
 	it("hears of a lost WebGL context and a lost WebGPU device", async () => {
 		const tell = vi.fn();
 		const canvas = new EventTarget();
@@ -91,4 +95,22 @@ describe("onGraphicsLost", () => {
 		using({});
 		expect(() => onGraphicsLost(vi.fn())).not.toThrow();
 	});
+});
+
+it("checkGraphics throws only when the device is gone", async () => {
+	const webgl = (lost: boolean) => ({
+		gpgpu: { gl: { isContextLost: () => lost } },
+	});
+	for (const alive of [
+		{},
+		webgl(false),
+		{ device: { lost: new Promise(() => {}) } },
+	]) {
+		using(alive);
+		await expect(checkGraphics()).resolves.toBeUndefined();
+	}
+	for (const gone of [webgl(true), { device: { lost: Promise.resolve() } }]) {
+		using(gone);
+		await expect(checkGraphics()).rejects.toThrow("lost");
+	}
 });

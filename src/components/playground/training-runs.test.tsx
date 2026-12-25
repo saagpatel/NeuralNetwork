@@ -6,7 +6,9 @@ import {
 	screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
+import { ScorePanel } from "./ScorePanel";
 import { TrainingControls } from "./TrainingControls";
 
 const api = vi.hoisted(() => ({
@@ -14,6 +16,7 @@ const api = vi.hoisted(() => ({
 	pause: vi.fn(async () => undefined),
 	resume: vi.fn(async () => undefined),
 	reset: vi.fn(async () => undefined),
+	scoreSealed: vi.fn(),
 }));
 const terminate = vi.hoisted(() => vi.fn());
 const renew = vi.hoisted(() => vi.fn());
@@ -41,19 +44,50 @@ const send = (n: number, kind: "update" | "complete" | "error") =>
 		return onUpdate({
 			...{ epoch: 0, batch: 1, totalBatches: 9, weightSnapshots: [] },
 			...{ trainLoss: 1, trainAccuracy: 1, valLoss: 1, valAccuracy: 1 },
+			...{ drawnScore: 90 + n, realScore: 70 + n },
 		});
 	});
+const shown = (id: string) => screen.getByTestId(id).textContent;
+const finalScore = () =>
+	screen.getByRole<HTMLButtonElement>("button", { name: "Final score" });
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	life.failure = never;
 	api.start.mockReturnValue(new Promise(() => undefined));
 	useTrainingStore.setState(useTrainingStore.getInitialState());
-	render(<TrainingControls />);
+	useArchitectureStore.setState(useArchitectureStore.getInitialState());
+	render(
+		<>
+			<TrainingControls />
+			<ScorePanel />
+		</>,
+	);
 });
 afterEach(cleanup);
 
 describe("runs that overlap", () => {
+	it("drops a sealed score that arrives after the next run started", async () => {
+		let answer: (score: number) => void = () => undefined;
+		api.scoreSealed.mockReturnValueOnce(new Promise((r) => (answer = r)));
+		await press("Train");
+		await send(0, "update");
+		await send(0, "complete");
+		await press("Final score");
+		expect(finalScore().disabled).toBe(true);
+		await press("Train");
+		await act(async () => answer(71));
+		await send(1, "update");
+		await send(1, "complete");
+		expect(store().sealedScore).toBeNull();
+		expect(finalScore().disabled).toBe(false);
+
+		// The same answer for the run it was asked for does land.
+		api.scoreSealed.mockResolvedValueOnce(72);
+		await press("Final score");
+		expect(screen.getByTestId("sealed-score").textContent).toContain("72.0%");
+	});
+
 	it("resets without a new worker and ignores what the old run still sends", async () => {
 		await press("Train");
 		await send(0, "update");
@@ -62,15 +96,14 @@ describe("runs that overlap", () => {
 		expect(terminate).not.toHaveBeenCalled();
 		for (const kind of ["update", "complete", "error"] as const)
 			await send(0, kind);
-		expect(store().status).toBe("idle");
+		expect(store()).toMatchObject({ status: "idle", drawnScore: null });
 		expect(store().metricsHistory).toEqual([]);
 
 		await press("Train");
 		await send(0, "complete");
 		expect(store().status).toBe("loading");
 		await send(1, "update");
-		expect(store().status).toBe("training");
-		expect(store().metricsHistory).toHaveLength(1);
+		expect(store()).toMatchObject({ status: "training", drawnScore: 91 });
 	});
 
 	it("stays paused when a last batch reports, and complete wins over a late pause", async () => {
@@ -81,6 +114,40 @@ describe("runs that overlap", () => {
 		expect(store().status).toBe("paused");
 		await send(0, "complete");
 		expect(store().status).toBe("complete");
+	});
+
+	it("offers the final score only for a run on drawn digits", async () => {
+		act(() => store().setDataset("mnist"));
+		await press("Train");
+		await send(0, "complete");
+		act(() => store().setDataset("drawn"));
+		expect(store().status).toBe("complete");
+		expect(finalScore().disabled).toBe(true);
+		await press("Train");
+		await send(1, "complete");
+		expect(finalScore().disabled).toBe(false);
+	});
+});
+
+describe("results and the network they belong to", () => {
+	it("hides the scores of a finished run while the network is another one", async () => {
+		await press("Train");
+		await send(0, "update");
+		await send(0, "complete");
+		api.scoreSealed.mockResolvedValueOnce(71);
+		await press("Final score");
+		expect(shown("sealed-score")).toContain("71.0%");
+
+		const { layers } = useArchitectureStore.getState();
+		act(() => useArchitectureStore.getState().applyPreset("deep-dense"));
+		for (const id of ["drawn-score", "real-score", "sealed-score"])
+			expect(shown(id)).not.toMatch(/[0-9]%/);
+		expect(finalScore().disabled).toBe(true);
+
+		// Changed back, they fit again.
+		act(() => useArchitectureStore.getState().setLayers([...layers]));
+		expect(shown("real-score")).toContain("70.0%");
+		expect(shown("sealed-score")).toContain("71.0%");
 	});
 });
 
@@ -95,5 +162,23 @@ describe("failures", () => {
 		expect(screen.queryByRole("alert")).toBeNull();
 		await send(1, "update");
 		expect(store().status).toBe("training");
+	});
+
+	it("says so when the sealed set cannot be scored, and lets you try again", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		await press("Train");
+		await send(0, "complete");
+		// A worker that lost its network answers with nothing.
+		api.scoreSealed.mockRejectedValueOnce(new Error("no memory"));
+		api.scoreSealed.mockResolvedValueOnce(null);
+		for (let i = 0; i < 2; i++) {
+			await press("Final score");
+			expect(screen.getByRole("alert").textContent).toContain("Try again");
+			expect(shown("sealed-score")).toContain("not scored");
+		}
+		api.scoreSealed.mockResolvedValueOnce(72);
+		await press("Final score");
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(shown("sealed-score")).toContain("72.0%");
 	});
 });

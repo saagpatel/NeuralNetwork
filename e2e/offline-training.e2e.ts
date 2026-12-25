@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 
+const number = (text: string | null) =>
+	Number((text ?? "").replace(/[^0-9.]/g, ""));
+
 test("trains, resets and trains again with the network gone and nothing cached", async ({
 	page,
 	context,
@@ -26,7 +29,15 @@ test("trains, resets and trains again with the network gone and nothing cached",
 
 	await press("Train");
 	await expect(complete).toBeVisible({ timeout: 280_000 });
+	const drawn = number(await page.getByTestId("drawn-score").textContent());
+	const real = number(await page.getByTestId("real-score").textContent());
+	expect(drawn).toBeGreaterThan(90);
+	expect(real).toBeGreaterThan(50);
 	await expect(page.locator("aside g.main path").first()).toBeVisible();
+	await press("Final score");
+	const sealed = page.getByTestId("sealed-score");
+	await expect(sealed).toContainText(/\d+\.\d%/);
+	console.log(`drawn ${drawn}, real ${real}, ${await sealed.textContent()}`);
 
 	// The other result tabs were loaded in time too.
 	await press("Confusion");
@@ -34,9 +45,10 @@ test("trains, resets and trains again with the network gone and nothing cached",
 	await press("Activations");
 	await expect(page.getByText(/test samples/i)).toBeVisible();
 
-	// A new run takes the old results down at once.
+	// A new run takes the old network's scores down at once.
 	await press("Train");
-	await expect(page.getByText(/test samples/i)).toHaveCount(0);
+	await expect(sealed).toContainText("not scored");
+	await expect(page.getByTestId("real-score")).toContainText("–");
 
 	// Reset in the middle of it, then train to the end on the same worker.
 	await expect(page.getByText("Training", { exact: true })).toBeVisible();
@@ -44,6 +56,7 @@ test("trains, resets and trains again with the network gone and nothing cached",
 	await expect(page.getByText("Ready", { exact: true })).toBeVisible();
 	await press("Train");
 	await expect(complete).toBeVisible({ timeout: 280_000 });
+	expect(number(await page.getByTestId("real-score").textContent())).toBe(real);
 	expect(workers).toBe(1);
 	expect(requests).toEqual([]);
 });

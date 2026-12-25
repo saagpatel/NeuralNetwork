@@ -35,6 +35,10 @@ interface TrainingStore {
 	datasetId: DatasetId;
 	trainingConfig: TrainingConfig;
 	datasetLoadProgress: number; // 0–1, updated during dataset download
+	drawnScore: number | null; // percent right on fresh drawn digits
+	realScore: number | null; // percent right on the 1,000 visible real digits
+	bestReal: number | null; // best real score of earlier runs, kept in this browser
+	sealedScore: number | null; // percent right on the sealed set, on request
 
 	setStatus(status: TrainingStatus): void;
 	setProgress(epoch: number, batch: number, totalBatches: number): void;
@@ -48,6 +52,9 @@ interface TrainingStore {
 	setError(message: string): void;
 	updateTrainingConfig(update: Partial<TrainingConfig>): void;
 	setDatasetLoadProgress(progress: number): void;
+	setScores(drawn: number | null, real: number | null): void;
+	setBestReal(best: number | null): void;
+	setSealedScore(score: number | null): void;
 	beginRun(epochs: number, network: string): number;
 	reset(): void;
 }
@@ -63,6 +70,9 @@ const NO_RESULTS = {
 	latestConfusionMatrix: null as number[][] | null,
 	errorMessage: null,
 	datasetLoadProgress: 0,
+	drawnScore: null as number | null,
+	realScore: null as number | null,
+	sealedScore: null as number | null,
 };
 
 const INITIAL_STATE = {
@@ -73,6 +83,7 @@ const INITIAL_STATE = {
 	totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
 	datasetId: DEFAULT_DATASET_ID as DatasetId,
 	trainingConfig: DEFAULT_TRAINING_CONFIG,
+	bestReal: null as number | null,
 };
 
 /** From the start of a run to its end, pauses included, the settings are locked. */
@@ -155,6 +166,18 @@ export const useTrainingStore = create<TrainingStore>()(
 
 			setDatasetLoadProgress(progress) {
 				set({ datasetLoadProgress: progress }, false, "setDatasetLoadProgress");
+			},
+
+			setScores(drawnScore, realScore) {
+				set({ drawnScore, realScore }, false, "setScores");
+			},
+
+			setBestReal(bestReal) {
+				set({ bestReal }, false, "setBestReal");
+			},
+
+			setSealedScore(sealedScore) {
+				set({ sealedScore }, false, "setSealedScore");
 			},
 
 			/** Start a run and return its id. */

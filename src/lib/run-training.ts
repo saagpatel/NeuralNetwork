@@ -1,5 +1,6 @@
 import * as Comlink from "comlink";
 import { validateArchitecture } from "@/lib/architecture-validator";
+import { keepBestReal } from "@/lib/best-real";
 import { networkKey, setupOf } from "@/lib/run-setup";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
@@ -32,6 +33,9 @@ function onUpdate(update: TrainingUpdate) {
 			valAccuracy: update.valAccuracy ?? 0,
 		});
 	}
+	if (update.drawnScore !== undefined) {
+		store.setScores(update.drawnScore, update.realScore ?? null);
+	}
 	if (update.confusionMatrix) {
 		store.setConfusionMatrix(update.confusionMatrix);
 	}
@@ -40,6 +44,8 @@ function onUpdate(update: TrainingUpdate) {
 function onComplete(metrics: FinalMetrics) {
 	const store = useTrainingStore.getState();
 	store.setStatus("complete");
+	const { realScore, bestReal } = store;
+	if (realScore !== null) store.setBestReal(keepBestReal(realScore, bestReal));
 	store.setTestMetrics({
 		loss: metrics.testLoss,
 		accuracy: metrics.testAccuracy,
