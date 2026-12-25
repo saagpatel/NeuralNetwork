@@ -334,6 +334,17 @@ export function PlaygroundShell() {
 			{/* Bottom training controls bar */}
 			<footer className="flex-shrink-0 border-t border-slate-800">
 				<TrainingControls />
+				<p className="px-4 pb-1.5 text-[10px] text-slate-400">
+					<a
+						className="underline hover:text-slate-200"
+						href="https://archive.ics.uci.edu/dataset/80/optical+recognition+of+handwritten+digits"
+						target="_blank"
+						rel="noreferrer"
+					>
+						Real digits: UCI Optical Recognition of Handwritten Digits
+					</a>
+					, E. Alpaydin and C. Kaynak, CC BY 4.0.
+				</p>
 			</footer>
 
 			<TutorialOverlay />
