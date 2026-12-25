@@ -15,7 +15,8 @@ const dir = process.argv[2];
 if (!dir) throw new Error("usage: node scripts/pack-real-digits.mjs <folder>");
 
 const VISIBLE_PER_CLASS = 100;
-const SEALED_COUNT = 1797;
+// How many digits the source says each file holds.
+const PUBLISHED = { tra: 1934, cv: 946, wdep: 943, windep: 1797 };
 
 /** Strict parser: 32 rows of 32 zeros and ones, then a one digit class line. */
 export function parseBitmaps(text) {
@@ -58,23 +59,25 @@ function pack(items) {
 	return Buffer.from(bytes).toString("base64");
 }
 
-const read = (name) => parseBitmaps(readFileSync(join(dir, name), "utf8"));
-const thirtyWriters = [
-	"optdigits-orig.tra",
-	"optdigits-orig.cv",
-	"optdigits-orig.wdep",
-].flatMap(read);
-const sealed = read("optdigits-orig.windep");
+// A file cut off between two digits still parses, so check every count before
+// anything is mixed or written.
+const read = (part) => {
+	const digits = parseBitmaps(
+		readFileSync(join(dir, `optdigits-orig.${part}`), "utf8"),
+	);
+	if (digits.length !== PUBLISHED[part])
+		throw new Error(
+			`Expected ${PUBLISHED[part]} digits in optdigits-orig.${part}, got ${digits.length}`,
+		);
+	return digits;
+};
+const thirtyWriters = ["tra", "cv", "wdep"].flatMap(read);
+const sealed = read("windep");
 
 // First 100 of each class, in file order, then interleaved by class.
 const perClass = Array.from({ length: 10 }, (_, c) =>
 	thirtyWriters.filter((d) => d.label === c).slice(0, VISIBLE_PER_CLASS),
 );
-// A cut-off download still parses, so check the counts before writing anything.
-if (sealed.length !== SEALED_COUNT)
-	throw new Error(
-		`Expected ${SEALED_COUNT} sealed digits, got ${sealed.length}`,
-	);
 perClass.forEach((digits, c) => {
 	if (digits.length !== VISIBLE_PER_CLASS)
 		throw new Error(
