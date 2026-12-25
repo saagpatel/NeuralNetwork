@@ -80,6 +80,8 @@ The playground draws its own digits. `src/lib/drawn-digits.ts` writes each one f
 
 Real handwriting is used only for scoring, unless you add your own files. Two packs come from the UCI Optical Recognition of Handwritten Digits data (E. Alpaydin and C. Kaynak, Bogazici University), released under CC BY 4.0: <https://archive.ics.uci.edu/dataset/80/optical+recognition+of+handwritten+digits>. The original 32 by 32 bitmaps are packed as bits in `src/lib/real-digits-visible.ts` (1,000 digits from the 30 training writers) and `src/lib/real-digits-sealed.ts` (1,797 digits from 13 other writers). `scripts/pack-real-digits.mjs` rebuilds both from the original archive.
 
+Two packs of real handwriting are meant for scoring only, never for training. They come from the UCI Optical Recognition of Handwritten Digits data (E. Alpaydin and C. Kaynak, Bogazici University), released under CC BY 4.0: <https://archive.ics.uci.edu/dataset/80/optical+recognition+of+handwritten+digits>. The original 32 by 32 bitmaps are packed as bits in `src/lib/real-digits-visible.ts` (1,000 digits from the 30 training writers) and `src/lib/real-digits-sealed.ts` (1,797 digits from 13 other writers). `scripts/pack-real-digits.mjs` rebuilds both from the original archive.
+
 ## License
 
 MIT
