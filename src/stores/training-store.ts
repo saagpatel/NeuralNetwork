@@ -33,6 +33,10 @@ interface TrainingStore {
 	datasetId: DatasetId;
 	trainingConfig: TrainingConfig;
 	datasetLoadProgress: number; // 0–1, updated during dataset download
+	drawnScore: number | null; // percent right on fresh drawn digits
+	realScore: number | null; // percent right on the 1,000 visible real digits
+	bestReal: number | null; // best real score of earlier runs, kept in this browser
+	sealedScore: number | null; // percent right on the sealed set, on request
 
 	setStatus(status: TrainingStatus): void;
 	setProgress(epoch: number, batch: number, totalBatches: number): void;
@@ -47,6 +51,9 @@ interface TrainingStore {
 	setError(message: string): void;
 	updateTrainingConfig(update: Partial<TrainingConfig>): void;
 	setDatasetLoadProgress(progress: number): void;
+	setScores(drawn: number | null, real: number | null): void;
+	setBestReal(best: number | null): void;
+	setSealedScore(score: number | null): void;
 	reset(): void;
 }
 
@@ -64,6 +71,10 @@ const INITIAL_STATE = {
 	datasetId: DEFAULT_DATASET_ID as DatasetId,
 	trainingConfig: DEFAULT_TRAINING_CONFIG,
 	datasetLoadProgress: 0,
+	drawnScore: null as number | null,
+	realScore: null as number | null,
+	bestReal: null as number | null,
+	sealedScore: null as number | null,
 };
 
 export const useTrainingStore = create<TrainingStore>()(
@@ -137,6 +148,18 @@ export const useTrainingStore = create<TrainingStore>()(
 				set({ datasetLoadProgress: progress }, false, "setDatasetLoadProgress");
 			},
 
+			setScores(drawnScore, realScore) {
+				set({ drawnScore, realScore }, false, "setScores");
+			},
+
+			setBestReal(bestReal) {
+				set({ bestReal }, false, "setBestReal");
+			},
+
+			setSealedScore(sealedScore) {
+				set({ sealedScore }, false, "setSealedScore");
+			},
+
 			reset() {
 				set(
 					{
@@ -150,6 +173,9 @@ export const useTrainingStore = create<TrainingStore>()(
 						latestWeights: [],
 						latestConfusionMatrix: null,
 						errorMessage: null,
+						drawnScore: null,
+						realScore: null,
+						sealedScore: null,
 					},
 					false,
 					"reset",

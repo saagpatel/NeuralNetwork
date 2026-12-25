@@ -62,6 +62,9 @@ export function TrainingControls() {
 				valAccuracy: update.valAccuracy ?? 0,
 			});
 		}
+		if (update.drawnScore !== undefined) {
+			store.setScores(update.drawnScore, update.realScore ?? null);
+		}
 		if (update.confusionMatrix) {
 			store.setConfusionMatrix(update.confusionMatrix);
 		}
@@ -70,6 +73,12 @@ export function TrainingControls() {
 	onCompleteRef.current = (metrics: FinalMetrics) => {
 		const store = useTrainingStore.getState();
 		store.setStatus("complete");
+		store.setSealedScore(null);
+		const { realScore, bestReal } = store;
+		if (realScore !== null && (bestReal === null || realScore > bestReal)) {
+			store.setBestReal(realScore);
+			localStorage.setItem("nnp-best-real", String(realScore));
+		}
 		store.setTestMetrics({
 			loss: metrics.testLoss,
 			accuracy: metrics.testAccuracy,
@@ -137,6 +146,7 @@ export function TrainingControls() {
 			await api.stop();
 		}
 		terminateTrainingWorker();
+		getTrainingWorker(); // load the next worker now, so Train works offline
 		useTrainingStore.getState().reset();
 	}
 
@@ -165,7 +175,7 @@ export function TrainingControls() {
 	};
 
 	return (
-		<div className="flex items-center gap-4 px-4 py-2 min-h-14">
+		<div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 min-h-14">
 			{errorMessage && (
 				<p role="alert" className="text-xs text-red-400">
 					Training failed: {errorMessage}

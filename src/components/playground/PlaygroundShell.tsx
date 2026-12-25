@@ -8,12 +8,17 @@ import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import type { RightPanelTab } from "@/stores/ui-store";
 import { useUIStore } from "@/stores/ui-store";
-import { terminateTrainingWorker } from "@/workers/training.api";
+import {
+	getTrainingWorker,
+	terminateTrainingWorker,
+} from "@/workers/training.api";
 import { DatasetSelector } from "./DatasetSelector";
+import { DrawnSettings } from "./DrawnSettings";
 import { HyperparamPanel } from "./HyperparamPanel";
 import { LossCurveChart } from "./LossCurveChart";
 import { NetworkArchitect } from "./NetworkArchitect";
 import { NetworkCanvas } from "./NetworkCanvas";
+import { ScorePanel } from "./ScorePanel";
 import { SharedConfigHydrator } from "./SharedConfigHydrator";
 import { TrainingControls } from "./TrainingControls";
 import { TutorialOverlay } from "./TutorialOverlay";
@@ -56,8 +61,15 @@ export function PlaygroundShell() {
 		{ id: "activations", label: "Activations" },
 	];
 
-	// Terminate the training worker on unmount.
+	// On a phone, start with both side panels closed so the network shows.
 	useEffect(() => {
+		if (window.innerWidth >= 1024) return;
+		useUIStore.setState({ architectPanelOpen: false, metricsPanelOpen: false });
+	}, []);
+
+	// Load the training worker now, so Train still works if the network drops.
+	useEffect(() => {
+		getTrainingWorker();
 		return () => {
 			terminateTrainingWorker();
 		};
@@ -271,6 +283,13 @@ export function PlaygroundShell() {
 					/>
 				)}
 
+				{metricsPanelOpen && (
+					<div
+						className="fixed inset-0 bg-black/50 z-20 lg:hidden"
+						onClick={toggleMetricsPanel}
+					/>
+				)}
+
 				{/* Left panel */}
 				<aside
 					className={[
@@ -282,6 +301,12 @@ export function PlaygroundShell() {
 				>
 					<div className="flex flex-col gap-0 min-w-[288px]">
 						<DatasetSelector />
+						{datasetId === "drawn" && (
+							<>
+								<div className="border-t border-slate-800" />
+								<DrawnSettings />
+							</>
+						)}
 						<div className="border-t border-slate-800" />
 						<NetworkArchitect />
 						<div className="border-t border-slate-800" />
@@ -299,10 +324,12 @@ export function PlaygroundShell() {
 					className={[
 						"flex flex-col border-l border-slate-800 overflow-y-auto flex-shrink-0",
 						"transition-all duration-200 ease-in-out",
+						"max-lg:fixed max-lg:right-0 max-lg:top-0 max-lg:h-full max-lg:z-30 max-lg:bg-slate-950",
 						metricsPanelOpen ? "w-80" : "w-0 overflow-hidden",
 					].join(" ")}
 				>
 					<div className="min-w-[320px] flex flex-col h-full">
+						<ScorePanel />
 						{/* Tab bar */}
 						<div className="flex border-b border-slate-800 flex-shrink-0">
 							{TABS.map((tab) => (

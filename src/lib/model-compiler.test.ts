@@ -123,3 +123,27 @@ describe("compileModel", () => {
 		}
 	});
 });
+
+describe("seeded initializers", () => {
+	const net: NetworkConfig = {
+		inputShape: [28, 28, 1],
+		layers: [
+			{ type: "flatten" },
+			{ type: "dense", units: 16, activation: "relu" },
+			{ type: "dense", units: 10, activation: "softmax" },
+		],
+	};
+	const first = (seed?: number) => {
+		const model = compileModel(net, { ...defaultTrainingConfig, seed });
+		const values = Array.from(
+			model.layers[1].getWeights()[0].dataSync().slice(0, 8),
+		);
+		model.dispose();
+		return values;
+	};
+
+	it("starts from the same weights for the same seed", () => {
+		expect(first(5)).toEqual(first(5));
+		expect(first(5)).not.toEqual(first(6));
+	});
+});

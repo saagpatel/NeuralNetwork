@@ -75,6 +75,11 @@ export interface TrainingConfig {
 	regularization: RegularizationType;
 	regularizationRate: number;
 	maxTrainSamples?: number; // overfitting demo: limits training set size
+	// Drawn digits and repeatable runs. Absent in older share links.
+	seed?: number;
+	wobble?: number;
+	slant?: number;
+	thickness?: number;
 }
 
 export interface WeightSnapshot {
@@ -103,6 +108,8 @@ export interface TrainingUpdate {
 	weightSnapshots: WeightSnapshot[];
 	activationSnapshots: ActivationSnapshot[] | null; // optional, every N epochs
 	confusionMatrix?: number[][]; // 10×10, present only at epoch-end
+	drawnScore?: number | null; // percent right on fresh drawn digits, epoch-end
+	realScore?: number | null; // percent right on the visible real digits
 	elapsedMs: number;
 }
 
@@ -115,7 +122,7 @@ export interface LayerActivation {
 
 // === Datasets ===
 
-export type DatasetId = "mnist" | "fashion-mnist" | "cifar10";
+export type DatasetId = "drawn" | "mnist" | "fashion-mnist" | "cifar10";
 
 export interface DatasetMeta {
 	id: DatasetId;

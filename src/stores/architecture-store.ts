@@ -20,7 +20,7 @@ interface ArchitectureStore {
 export const useArchitectureStore = create<ArchitectureStore>()(
 	devtools(
 		(set) => ({
-			// Default: Simple Dense preset for MNIST
+			// Default: Simple Dense preset for drawn digits
 			layers: PRESETS[0].layers,
 			inputShape: [28, 28, 1],
 

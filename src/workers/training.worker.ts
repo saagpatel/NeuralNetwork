@@ -5,7 +5,11 @@ import * as Comlink from "comlink";
 import { buildActivationModel } from "@/lib/activation-extractor";
 import { initTFBackend } from "@/lib/backend-selector";
 import { loadDataset } from "@/lib/dataset-loader";
+import { makeRng, mixSeed } from "@/lib/drawn-digits";
 import { compileModel } from "@/lib/model-compiler";
+import { SEALED_PACK } from "@/lib/real-digits-sealed";
+import { VISIBLE_PACK } from "@/lib/real-digits-visible";
+import { accuracyPercent, scoringSet } from "@/lib/scoring";
 import { extractWeights } from "@/lib/weight-extractor";
 import type {
 	DatasetId,
@@ -32,6 +36,7 @@ interface TrainingWorkerAPI {
 	getActivations(sampleIndex: number): Promise<LayerActivation[]>;
 	getActivationsBatch(sampleIndices: number[]): Promise<LayerActivation[][]>;
 	getTestSamples(n: number): Promise<{ xs: number[][][]; ys: number[] }>;
+	scoreSealed(): Promise<number | null>;
 }
 
 interface FinalMetrics {
@@ -51,7 +56,29 @@ const state = {
 	networkConfig: null as NetworkConfig | null,
 	trainingConfig: null as TrainingConfig | null,
 	weightSnapshots: null as ReturnType<typeof extractWeights> | null,
+	scored: false,
 };
+
+/** Rebuild the trained network from the weights kept after training. */
+function rebuildModel(): tf.Sequential | null {
+	if (!state.networkConfig || !state.trainingConfig || !state.weightSnapshots)
+		return null;
+	const model = compileModel(state.networkConfig, state.trainingConfig);
+	const byLayer = new Map(state.weightSnapshots.map((s) => [s.layerIndex, s]));
+	for (const [layerIndex, layer] of model.layers.entries()) {
+		const snapshot = byLayer.get(layerIndex);
+		if (!snapshot) continue;
+		const kernel = tf.tensor(snapshot.weights, snapshot.shape);
+		const bias = tf.tensor1d(snapshot.biases);
+		try {
+			layer.setWeights([kernel, bias]);
+		} finally {
+			kernel.dispose();
+			bias.dispose();
+		}
+	}
+	return model;
+}
 
 function disposeState() {
 	state.testImages = null;
@@ -60,6 +87,7 @@ function disposeState() {
 	state.networkConfig = null;
 	state.trainingConfig = null;
 	state.weightSnapshots = null;
+	state.scored = false;
 }
 
 const worker: TrainingWorkerAPI = {
@@ -83,9 +111,13 @@ const worker: TrainingWorkerAPI = {
 			await initTFBackend();
 
 			// Load dataset — report download progress via onLoadProgress
-			const dataset = await loadDataset(datasetId, (_stage, progress) => {
-				onLoadProgress(progress);
-			});
+			const dataset = await loadDataset(
+				datasetId,
+				(_stage, progress) => {
+					onLoadProgress(progress);
+				},
+				trainingConfig,
+			);
 
 			const { testImages, testLabels, meta } = dataset;
 			let { trainImages, trainLabels } = dataset;
@@ -139,6 +171,22 @@ const worker: TrainingWorkerAPI = {
 			ysTestFlatCached.dispose();
 			model = compileModel(networkConfig, trainingConfig);
 
+			// Drawn digits are scored on the drawn test set and on real digits.
+			const scored = datasetId === "drawn" && pixelsPerImage === 784;
+			const realSet = scored ? scoringSet("visible", VISIBLE_PACK) : null;
+			const drawnSet = { images: testImages, labels: testLabels };
+
+			// Hold out the last part for validation, then shuffle the rest each
+			// epoch from the seed so two runs with one seed can be compared.
+			const fitCount = Math.floor(
+				trainSize * (1 - trainingConfig.validationSplit),
+			);
+			const xsVal = xsReshaped.slice([fitCount], [trainSize - fitCount]);
+			const ysVal = ys.slice([fitCount], [trainSize - fitCount]);
+			const xsFit = xsReshaped.slice([0], [fitCount]);
+			const ysFit = ys.slice([0], [fitCount]);
+			tensors.push(xsVal, ysVal, xsFit, ysFit);
+
 			const batchesPerEpoch = Math.ceil(
 				(trainSize * (1 - trainingConfig.validationSplit)) /
 					trainingConfig.batchSize,
@@ -165,11 +213,22 @@ const worker: TrainingWorkerAPI = {
 
 				let batchCount = 0;
 
-				await model.fit(xsReshaped, ys, {
+				const rng = makeRng(mixSeed(trainingConfig.seed ?? 1, epoch));
+				const order = Array.from({ length: fitCount }, (_, i) => i);
+				for (let i = fitCount - 1; i > 0; i--) {
+					const j = Math.floor(rng() * (i + 1));
+					[order[i], order[j]] = [order[j], order[i]];
+				}
+				const orderT = tf.tensor1d(order, "int32");
+				const xsEpoch = tf.gather(xsFit, orderT);
+				const ysEpoch = tf.gather(ysFit, orderT);
+				orderT.dispose();
+
+				await model.fit(xsEpoch, ysEpoch, {
 					epochs: 1,
 					batchSize: trainingConfig.batchSize,
-					validationSplit: trainingConfig.validationSplit,
-					shuffle: true,
+					validationData: [xsVal, ysVal],
+					shuffle: false,
 					callbacks: {
 						onBatchEnd: async (batch, logs) => {
 							batchCount++;
@@ -237,6 +296,12 @@ const worker: TrainingWorkerAPI = {
 								activationSnapshots: null,
 								confusionMatrix,
 								elapsedMs: Date.now() - startTime,
+								drawnScore: scored
+									? accuracyPercent(model!, drawnSet, inputShape)
+									: null,
+								realScore: realSet
+									? accuracyPercent(model!, realSet, inputShape)
+									: null,
 							};
 							onUpdate(update);
 
@@ -249,6 +314,8 @@ const worker: TrainingWorkerAPI = {
 						},
 					},
 				});
+				xsEpoch.dispose();
+				ysEpoch.dispose();
 			}
 
 			// Preserve plain arrays for post-training inspection; release TF tensors below.
@@ -258,6 +325,7 @@ const worker: TrainingWorkerAPI = {
 			state.networkConfig = networkConfig;
 			state.trainingConfig = trainingConfig;
 			state.weightSnapshots = extractWeights(model);
+			state.scored = scored;
 
 			// Run final evaluation on test set
 			if (!state.isStopped) {
@@ -333,26 +401,12 @@ const worker: TrainingWorkerAPI = {
 		)
 			return [];
 
-		const model = compileModel(state.networkConfig, state.trainingConfig);
+		const model = rebuildModel();
+		if (!model) return [];
 		let activationModel: tf.LayersModel | null = null;
 		let samples: tf.Tensor | null = null;
 		let outputList: tf.Tensor[] = [];
 		try {
-			const snapshotsByLayer = new Map(
-				state.weightSnapshots.map((item) => [item.layerIndex, item]),
-			);
-			for (const [layerIndex, layer] of model.layers.entries()) {
-				const snapshot = snapshotsByLayer.get(layerIndex);
-				if (!snapshot) continue;
-				const kernel = tf.tensor(snapshot.weights, snapshot.shape);
-				const bias = tf.tensor1d(snapshot.biases);
-				try {
-					layer.setWeights([kernel, bias]);
-				} finally {
-					kernel.dispose();
-					bias.dispose();
-				}
-			}
 			activationModel = buildActivationModel(model);
 			const pixelsPerImage = state.inputShape.reduce((a, b) => a * b, 1);
 			const data = new Float32Array(sampleIndices.length * pixelsPerImage);
@@ -391,6 +445,20 @@ const worker: TrainingWorkerAPI = {
 			samples?.dispose();
 			outputList.forEach((tensor) => tensor.dispose());
 			activationModel?.dispose();
+			model.dispose();
+		}
+	},
+
+	async scoreSealed(): Promise<number | null> {
+		const model = state.scored ? rebuildModel() : null;
+		if (!model || !state.inputShape) return null;
+		try {
+			return accuracyPercent(
+				model,
+				scoringSet("sealed", SEALED_PACK),
+				state.inputShape,
+			);
+		} finally {
 			model.dispose();
 		}
 	},

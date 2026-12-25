@@ -13,14 +13,21 @@ import type {
 function buildLayer(
 	config: LayerConfig,
 	inputShape?: number[],
+	seed?: number,
 ): tf.layers.Layer {
 	const shapeArgs = inputShape ? { inputShape } : {};
+	// Same distribution as the TF.js default, but repeatable when a seed is given.
+	const init =
+		seed === undefined
+			? {}
+			: { kernelInitializer: tf.initializers.glorotNormal({ seed }) };
 
 	switch (config.type) {
 		case "dense":
 			return tf.layers.dense({
 				units: config.units,
 				activation: config.activation,
+				...init,
 				...shapeArgs,
 			});
 
@@ -31,6 +38,7 @@ function buildLayer(
 				strides: config.strides,
 				activation: config.activation,
 				padding: config.padding,
+				...init,
 				...shapeArgs,
 			});
 
@@ -82,7 +90,9 @@ export function compileModel(
 
 	networkConfig.layers.forEach((layerConfig, i) => {
 		const inputShape = i === 0 ? networkConfig.inputShape : undefined;
-		model.add(buildLayer(layerConfig, inputShape));
+		const seed =
+			trainingConfig.seed === undefined ? undefined : trainingConfig.seed + i;
+		model.add(buildLayer(layerConfig, inputShape, seed));
 	});
 
 	const optimizer = buildOptimizer(
