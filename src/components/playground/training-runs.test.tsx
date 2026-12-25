@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
 	resume: vi.fn(async () => undefined),
 	reset: vi.fn(async () => undefined),
 	scoreSealed: vi.fn(),
+	pruneScores: vi.fn(),
 }));
 const terminate = vi.hoisted(() => vi.fn());
 const renew = vi.hoisted(() => vi.fn());

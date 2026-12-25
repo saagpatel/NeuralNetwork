@@ -7,6 +7,8 @@ import {
 import type {
 	DatasetId,
 	MetricsHistoryPoint,
+	PruneReading,
+	RegularizationType,
 	TrainingConfig,
 	WeightSnapshot,
 } from "@/types";
@@ -39,6 +41,11 @@ interface TrainingStore {
 	realScore: number | null; // percent right on the 1,000 visible real digits
 	bestReal: number | null; // best real score of earlier runs, kept in this browser
 	sealedScore: number | null; // percent right on the sealed set, on request
+	pruneFraction: number; // 0 to 0.995 of the kernel weights cut
+	pruned: PruneReading | null; // what the network does at that pruning
+	pruneError: string | null; // why a finished run could not be scored for pruning
+	pruneCurves: Partial<Record<RegularizationType, PruneReading[]>>; // last run of each kind
+	pruneSetup: string; // the settings all the curves share, see setupKey
 
 	setStatus(status: TrainingStatus): void;
 	setProgress(epoch: number, batch: number, totalBatches: number): void;
@@ -55,6 +62,14 @@ interface TrainingStore {
 	setScores(drawn: number | null, real: number | null): void;
 	setBestReal(best: number | null): void;
 	setSealedScore(score: number | null): void;
+	setPruneFraction(fraction: number): void;
+	setPruned(reading: PruneReading): void;
+	setPruneError(message: string): void;
+	setPruneCurve(
+		kind: RegularizationType,
+		curve: PruneReading[],
+		setup: string,
+	): void;
 	beginRun(epochs: number, network: string): number;
 	reset(): void;
 }
@@ -73,6 +88,9 @@ const NO_RESULTS = {
 	drawnScore: null as number | null,
 	realScore: null as number | null,
 	sealedScore: null as number | null,
+	pruneFraction: 0,
+	pruned: null as PruneReading | null,
+	pruneError: null as string | null,
 };
 
 const INITIAL_STATE = {
@@ -84,6 +102,8 @@ const INITIAL_STATE = {
 	datasetId: DEFAULT_DATASET_ID as DatasetId,
 	trainingConfig: DEFAULT_TRAINING_CONFIG,
 	bestReal: null as number | null,
+	pruneCurves: {} as Partial<Record<RegularizationType, PruneReading[]>>,
+	pruneSetup: "",
 };
 
 /** From the start of a run to its end, pauses included, the settings are locked. */
@@ -180,6 +200,44 @@ export const useTrainingStore = create<TrainingStore>()(
 				set({ sealedScore }, false, "setSealedScore");
 			},
 
+			/** Move the slider. What was read or went wrong at its old place goes. */
+			setPruneFraction(pruneFraction) {
+				set(
+					{ pruneFraction, pruned: null, pruneError: null },
+					false,
+					"setPruneFraction",
+				);
+			},
+
+			/** Keep a reading, unless the slider has moved on since it was asked for. */
+			setPruned(pruned) {
+				set(
+					(state) =>
+						pruned.fraction === state.pruneFraction ? { pruned } : {},
+					false,
+					"setPruned",
+				);
+			},
+
+			setPruneError(pruneError) {
+				set({ pruneError }, false, "setPruneError");
+			},
+
+			/** Keep a curve. Curves made with other settings go: they do not compare. */
+			setPruneCurve(kind, curve, pruneSetup) {
+				set(
+					(state) => ({
+						pruneSetup,
+						pruneCurves: {
+							...(state.pruneSetup === pruneSetup ? state.pruneCurves : {}),
+							[kind]: curve,
+						},
+					}),
+					false,
+					"setPruneCurve",
+				);
+			},
+
 			/** Start a run and return its id. */
 			beginRun(totalEpochs, runNetwork) {
 				const { runId } = get();
@@ -204,6 +262,7 @@ export const useTrainingStore = create<TrainingStore>()(
 						status: "idle",
 						runId: state.runId + 1,
 						runNetwork: null,
+						pruneCurves: {},
 						totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
 					}),
 					false,

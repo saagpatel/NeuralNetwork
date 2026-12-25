@@ -140,6 +140,15 @@ export interface DatasetMeta {
 	testUrl?: string;
 }
 
+// === Pruning ===
+
+export interface PruneReading {
+	fraction: number;
+	score: number; // percent right on the visible real digits
+	kept: number; // kernel weights left
+	total: number; // all kernel weights
+}
+
 // === Visualization ===
 
 export interface NetworkLayoutNode {

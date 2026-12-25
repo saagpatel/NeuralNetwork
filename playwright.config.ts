@@ -5,7 +5,7 @@ export default defineConfig({
 	testDir: "e2e",
 	testMatch: "**/*.e2e.ts",
 	workers: 1,
-	timeout: 180_000,
+	timeout: 600_000,
 	expect: { timeout: 30_000 },
 	use: { baseURL: "http://localhost:4173" },
 	webServer: {

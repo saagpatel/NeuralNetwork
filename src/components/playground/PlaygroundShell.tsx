@@ -22,6 +22,7 @@ import { HyperparamPanel } from "./HyperparamPanel";
 import { LossCurveChart } from "./LossCurveChart";
 import { NetworkArchitect } from "./NetworkArchitect";
 import { NetworkCanvas } from "./NetworkCanvas";
+import { PrunePanel } from "./PrunePanel";
 import { ScorePanel } from "./ScorePanel";
 import { SharedConfigHydrator } from "./SharedConfigHydrator";
 import { SidePanel, usePhone } from "./SidePanel";
@@ -54,6 +55,7 @@ export function PlaygroundShell() {
 		{ id: "loss", label: "Loss" },
 		{ id: "confusion", label: "Confusion" },
 		{ id: "activations", label: "Activations" },
+		{ id: "prune", label: "Prune" },
 	];
 
 	// A wide screen shows both panels as columns. A phone starts with neither,
@@ -342,7 +344,7 @@ export function PlaygroundShell() {
 						</div>
 						{/* Tab content */}
 						<div className="flex-1 overflow-hidden">
-							{!fits && (
+							{!fits && rightPanelTab !== "prune" && (
 								<p role="status" className="p-3 text-xs text-amber-300">
 									You changed the network or dataset after the last run. Train
 									to get new results, or change it back to see the old ones.
@@ -354,6 +356,7 @@ export function PlaygroundShell() {
 							{fits && rightPanelTab === "activations" && (
 								<ActivationViewer key={runId} />
 							)}
+							{rightPanelTab === "prune" && <PrunePanel />}
 						</div>
 					</div>
 				</SidePanel>

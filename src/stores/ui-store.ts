@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { devtools } from "zustand/middleware";
 import { store } from "@/lib/storage";
 
-export type RightPanelTab = "loss" | "confusion" | "activations";
+export type RightPanelTab = "loss" | "confusion" | "activations" | "prune";
 
 interface UIStore {
 	selectedLayerIndex: number | null;

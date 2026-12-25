@@ -3,6 +3,7 @@ import type {
 	DatasetId,
 	LayerActivation,
 	NetworkConfig,
+	PruneReading,
 	TrainingConfig,
 	TrainingUpdate,
 } from "@/types";
@@ -33,6 +34,7 @@ export interface TrainingWorkerAPI {
 	getActivationsBatch(sampleIndices: number[]): Promise<LayerActivation[][]>;
 	getTestSamples(n: number): Promise<{ xs: number[][][]; ys: number[] }>;
 	scoreSealed(): Promise<number | null>;
+	pruneScores(fractions: number[]): Promise<PruneReading[] | null>;
 }
 
 interface Loaded {

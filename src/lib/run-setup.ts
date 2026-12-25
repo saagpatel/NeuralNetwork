@@ -1,6 +1,7 @@
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import type { DatasetId, LayerConfig, TrainingConfig } from "@/types";
+import { drawParamsOf } from "./drawn-dataset";
 
 /** Everything that decides how a run goes. Read once, so nothing can change under it. */
 export interface RunSetup {
@@ -26,6 +27,14 @@ export function setupOf(choices: Choices): RunSetup {
 /** Results belong to one network, trained on one dataset. */
 export const networkKey = (setup: Omit<RunSetup, "config">) =>
 	JSON.stringify([setup.layers, setup.inputShape, setup.datasetId]);
+
+/** Two setups with the same key differ at most in the kind of regularization. */
+export function setupKey(setup: RunSetup): string {
+	// An unset pen counts as the default one, and the order of the keys not at all.
+	const { regularization: _kind, ...config } = setup.config;
+	const settings = { ...config, ...drawParamsOf(setup.config) };
+	return JSON.stringify([networkKey(setup), Object.entries(settings).sort()]);
+}
 
 /** False when the network on screen is not the one the results belong to. */
 export function useResultsFit(): boolean {
