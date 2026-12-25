@@ -1,16 +1,12 @@
 import * as Comlink from "comlink";
 import { validateArchitecture } from "@/lib/architecture-validator";
 import { saveBestReal } from "@/lib/best-real";
+import { networkKey, type RunSetup, setupKey, setupOf } from "@/lib/run-setup";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
-import type {
-	DatasetId,
-	LayerConfig,
-	TrainingConfig,
-	TrainingUpdate,
-} from "@/types";
-import { getTrainingWorker } from "@/workers/training.api";
+import type { TrainingUpdate } from "@/types";
+import { getTrainingWorker, renewTrainingWorker } from "@/workers/training.api";
 
 /** How much of the network is cut at each point of the prune chart. */
 export const PRUNE_FRACTIONS = [0, 0.5, 0.8, 0.9, 0.95, 0.98, 0.99, 0.995];
@@ -63,37 +59,12 @@ function onComplete(metrics: FinalMetrics) {
 	});
 }
 
-/** Everything that decides how a run goes. Read once, so nothing can change under it. */
-export interface RunSetup {
-	layers: LayerConfig[];
-	inputShape: number[];
-	datasetId: DatasetId;
-	config: TrainingConfig;
-}
-
-type Choices = Pick<RunSetup, "layers" | "inputShape" | "datasetId"> & {
-	trainingConfig: TrainingConfig;
-	overfittingMode: boolean;
-};
-
-export function setupOf(choices: Choices): RunSetup {
-	const { layers, inputShape, datasetId, trainingConfig } = choices;
-	const config = choices.overfittingMode
-		? { ...trainingConfig, maxTrainSamples: 500, epochs: 50 }
-		: trainingConfig;
-	return { layers, inputShape, datasetId, config };
-}
-
 const currentSetup = () =>
 	setupOf({
 		...useArchitectureStore.getState(),
 		...useTrainingStore.getState(),
 		...useUIStore.getState(),
 	});
-
-/** Two setups with the same key differ at most in the kind of regularization. */
-export const setupKey = ({ config, ...rest }: RunSetup) =>
-	JSON.stringify([rest, { ...config, regularization: "" }]);
 
 const messageOf = (err: unknown) =>
 	err instanceof Error ? err.message : String(err);
@@ -112,10 +83,9 @@ async function train(setup: RunSetup): Promise<boolean> {
 	)
 		return false;
 
-	const store = useTrainingStore.getState();
 	// This takes down the old results: they belong to the network it replaces.
-	const kind = config.regularization;
-	const runId = store.beginRun(config.epochs, datasetId);
+	const store = useTrainingStore.getState();
+	const runId = store.beginRun(config.epochs, networkKey(setup));
 	const current = () => useTrainingStore.getState().runId === runId;
 	// A run that was reset or replaced can still send news. Drop it.
 	const whileCurrent = <T>(handle: (value: T) => void) =>
@@ -123,8 +93,12 @@ async function train(setup: RunSetup): Promise<boolean> {
 			if (current()) handle(value);
 		});
 
+	const failed = () =>
+		current() && useTrainingStore.getState().status === "error";
+
+	const { api, failure } = getTrainingWorker();
 	try {
-		await getTrainingWorker().api.start(
+		const run = api.start(
 			{ layers, inputShape },
 			config,
 			datasetId,
@@ -136,20 +110,22 @@ async function train(setup: RunSetup): Promise<boolean> {
 				useTrainingStore.getState().setDatasetLoadProgress(p),
 			),
 		);
+		await Promise.race([run, failure]);
 	} catch (err) {
 		if (current()) useTrainingStore.getState().setError(messageOf(err));
-		return false;
 	}
+	if (failed()) void renewTrainingWorker(failed);
 
 	const finished = () =>
 		current() && useTrainingStore.getState().status === "complete";
 	if (!finished()) return false;
 	try {
-		const points = await getTrainingWorker().api.pruneScores(PRUNE_FRACTIONS);
+		const scores = api.pruneScores(PRUNE_FRACTIONS);
+		const points = await Promise.race([scores, failure]);
 		if (!finished()) return false;
 		if (points) {
 			const curve = { rate: config.regularizationRate, points };
-			store.setPruneCurve(kind, curve, setupKey(setup));
+			store.setPruneCurve(config.regularization, curve, setupKey(setup));
 			store.setPruned(points[0]); // nothing cut yet: the slider starts at 0
 		}
 		return true;

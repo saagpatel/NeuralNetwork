@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { Slider } from "@/components/ui/Slider";
-import { setupKey, setupOf } from "@/lib/run-training";
+import { setupKey, setupOf, useResultsFit } from "@/lib/run-setup";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
@@ -11,7 +11,7 @@ import { PruneChart } from "./PruneChart";
 
 export function PrunePanel() {
 	const datasetId = useTrainingStore((s) => s.datasetId);
-	const runDataset = useTrainingStore((s) => s.runDataset);
+	const fits = useResultsFit(); // the slider cuts the network that was trained
 	const status = useTrainingStore((s) => s.status);
 	const fraction = useTrainingStore((s) => s.pruneFraction);
 	const pruned = useTrainingStore((s) => s.pruned);
@@ -33,8 +33,7 @@ export function PrunePanel() {
 	const curves = setupKey(setupOf(now)) === pruneSetup ? allCurves : {};
 	const busy = useRef(false);
 
-	const ready =
-		status === "complete" && datasetId === "drawn" && runDataset === "drawn";
+	const ready = status === "complete" && datasetId === "drawn" && fits;
 
 	// One check at a time. If the slider moves meanwhile, only the last value runs next.
 	async function cut(next: number) {
@@ -45,8 +44,9 @@ export function PrunePanel() {
 		try {
 			while (store().status === "complete") {
 				const { runId, pruneFraction } = store();
-				const [reading] =
-					(await getTrainingWorker().api.pruneScores([pruneFraction])) ?? [];
+				const { api, failure } = getTrainingWorker();
+				const scores = api.pruneScores([pruneFraction]);
+				const [reading] = (await Promise.race([scores, failure])) ?? [];
 				// A reading of an older run says nothing about this one.
 				if (store().runId !== runId) continue;
 				if (reading) store().setPruned(reading);

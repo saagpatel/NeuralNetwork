@@ -25,7 +25,7 @@ type TrainingStatus =
 interface TrainingStore {
 	status: TrainingStatus;
 	runId: number; // goes up with each start and reset, so late news of an old run is dropped
-	runDataset: DatasetId | null; // what the current or finished run trained on
+	runNetwork: string | null; // the network the results belong to, see networkKey
 	currentEpoch: number;
 	currentBatch: number;
 	totalBatches: number;
@@ -71,7 +71,7 @@ interface TrainingStore {
 		curve: PruneCurve,
 		setup: string,
 	): void;
-	beginRun(epochs: number, datasetId: DatasetId): number;
+	beginRun(epochs: number, network: string): number;
 	reset(): void;
 }
 
@@ -98,7 +98,7 @@ const INITIAL_STATE = {
 	...NO_RESULTS,
 	status: "idle" as TrainingStatus,
 	runId: 0,
-	runDataset: null as DatasetId | null,
+	runNetwork: null as string | null,
 	totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
 	datasetId: DEFAULT_DATASET_ID as DatasetId,
 	trainingConfig: DEFAULT_TRAINING_CONFIG,
@@ -106,6 +106,10 @@ const INITIAL_STATE = {
 	pruneCurves: {} as Partial<Record<RegularizationType, PruneCurve>>,
 	pruneSetup: "",
 };
+
+/** From the start of a run to its end, pauses included, the settings are locked. */
+export const settingsLocked = (state: TrainingStore) =>
+	["loading", "training", "paused"].includes(state.status);
 
 export const useTrainingStore = create<TrainingStore>()(
 	devtools(
@@ -225,14 +229,14 @@ export const useTrainingStore = create<TrainingStore>()(
 			},
 
 			/** Start a run and return its id. */
-			beginRun(totalEpochs, datasetId) {
+			beginRun(totalEpochs, runNetwork) {
 				const { runId } = get();
 				set(
 					{
 						...NO_RESULTS,
 						status: "loading",
 						runId: runId + 1,
-						runDataset: datasetId,
+						runNetwork,
 						totalEpochs,
 					},
 					false,
@@ -247,7 +251,7 @@ export const useTrainingStore = create<TrainingStore>()(
 						...NO_RESULTS,
 						status: "idle",
 						runId: state.runId + 1,
-						runDataset: null,
+						runNetwork: null,
 						pruneCurves: {},
 						totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
 					}),
