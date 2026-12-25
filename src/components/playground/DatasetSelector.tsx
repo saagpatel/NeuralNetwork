@@ -32,6 +32,7 @@ export function DatasetSelector() {
 				key={id}
 				type="button"
 				disabled={disabled}
+				aria-pressed={isSelected}
 				onClick={() => handleSelect(id)}
 				className={[
 					"w-full text-left px-3 py-2 rounded border transition-colors",

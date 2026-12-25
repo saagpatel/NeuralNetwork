@@ -165,10 +165,15 @@ function SampleThumbnail({
 	);
 }
 
-function DenseActivationBar({ activations }: { activations: Float32Array }) {
+export function DenseActivationBar({
+	activations,
+}: {
+	activations: Float32Array;
+}) {
 	const MAX_NEURONS = 64;
 	const shown = activations.slice(0, MAX_NEURONS);
-	const max = Math.max(...Array.from(shown)) || 1;
+	const max = activations.reduce((a, b) => Math.max(a, b), -Infinity);
+	const share = (v: number) => (max > 0 ? Math.max(0, v / max) : 0);
 
 	return (
 		<div
@@ -181,8 +186,8 @@ function DenseActivationBar({ activations }: { activations: Float32Array }) {
 					key={i}
 					className="flex-1 min-w-[1px]"
 					style={{
-						height: `${(v / max) * 100}%`,
-						backgroundColor: `rgba(37, 99, 235, ${0.4 + (v / max) * 0.6})`,
+						height: `${share(v) * 100}%`,
+						backgroundColor: `rgba(37, 99, 235, ${0.4 + share(v) * 0.6})`,
 					}}
 				/>
 			))}

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { TUTORIALS } from "@/constants/tutorials";
 import { useResultsFit } from "@/lib/run-setup";
+import { readStored } from "@/lib/storage";
 import { encodeState, setHashParam } from "@/lib/url-state";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
@@ -21,12 +22,15 @@ import { HyperparamPanel } from "./HyperparamPanel";
 import { LossCurveChart } from "./LossCurveChart";
 import { NetworkArchitect } from "./NetworkArchitect";
 import { NetworkCanvas } from "./NetworkCanvas";
-import { PrunePanel } from "./PrunePanel";
+import { KIND_NAMES, PrunePanel } from "./PrunePanel";
 import { ScorePanel } from "./ScorePanel";
 import { SharedConfigHydrator } from "./SharedConfigHydrator";
 import { SidePanel, usePhone } from "./SidePanel";
 import { TrainingControls } from "./TrainingControls";
 import { TutorialOverlay } from "./TutorialOverlay";
+
+const CHANGED =
+	"You changed the network or dataset after the last run. Train to get new results, or change it back to see the old ones.";
 
 export function PlaygroundShell() {
 	const darkMode = useUIStore((s) => s.darkMode);
@@ -44,6 +48,7 @@ export function PlaygroundShell() {
 	const datasetId = useTrainingStore((s) => s.datasetId);
 	const trainingConfig = useTrainingStore((s) => s.trainingConfig);
 	const runId = useTrainingStore((s) => s.runId);
+	const comparing = useTrainingStore((s) => s.comparing);
 	const fits = useResultsFit();
 
 	const [shareToast, setShareToast] = useState(false);
@@ -66,6 +71,7 @@ export function PlaygroundShell() {
 	const metricsPanelOpen = phone ? drawer === "metrics" : metricsColumn;
 	const architectOpener = useRef<HTMLButtonElement>(null);
 	const metricsOpener = useRef<HTMLButtonElement>(null);
+	const tutorialOpener = useRef<HTMLButtonElement>(null);
 
 	function togglePanel(panel: "architect" | "metrics") {
 		if (phone) setDrawer(drawer === panel ? null : panel);
@@ -88,7 +94,7 @@ export function PlaygroundShell() {
 
 	// Hydrate dark mode preference from localStorage on mount
 	useEffect(() => {
-		const saved = localStorage.getItem("darkMode");
+		const saved = readStored("darkMode");
 		if (saved === null) return;
 		const shouldBeDark = saved === "true";
 		if (useUIStore.getState().darkMode !== shouldBeDark) {
@@ -131,6 +137,12 @@ export function PlaygroundShell() {
 	return (
 		<div className="flex flex-col h-screen bg-slate-950 text-slate-100 overflow-hidden">
 			<SharedConfigHydrator />
+			{/* Outside the panels: news inside a closed panel is not read out. */}
+			<p role="status" className="sr-only">
+				{comparing !== null
+					? `Comparison: training ${KIND_NAMES[comparing]}, ${Object.keys(KIND_NAMES).indexOf(comparing) + 1} of 3.`
+					: !fits && CHANGED}
+			</p>
 			{/* Header */}
 			<header className="flex items-center justify-between px-4 h-12 border-b border-slate-800 flex-shrink-0">
 				<div className="flex items-center gap-3">
@@ -163,8 +175,17 @@ export function PlaygroundShell() {
 				</div>
 				<div className="flex items-center gap-2">
 					{/* Tutorial button */}
-					<div className="relative">
+					<div
+						className="relative"
+						onKeyDown={(e) => {
+							if (e.key !== "Escape" || !tutorialMenuOpen) return;
+							e.preventDefault(); // used here, so an open drawer stays
+							setTutorialMenuOpen(false);
+							tutorialOpener.current?.focus();
+						}}
+					>
 						<button
+							ref={tutorialOpener}
 							type="button"
 							onClick={() => setTutorialMenuOpen((v) => !v)}
 							aria-expanded={tutorialMenuOpen}
@@ -200,7 +221,7 @@ export function PlaygroundShell() {
 											setActiveTutorial(t.id);
 											setTutorialMenuOpen(false);
 										}}
-										className="w-full text-left px-3 py-2.5 hover:bg-slate-800 transition-colors"
+										className="focus-inside w-full text-left px-3 py-2.5 hover:bg-slate-800 transition-colors"
 									>
 										<p className="text-xs font-medium text-slate-200">
 											{t.title}
@@ -236,11 +257,13 @@ export function PlaygroundShell() {
 								<path d="M10 3a2 2 0 1 0 0-2M6 8a2 2 0 1 0 0-2M10 13a2 2 0 1 0 0-2M3.5 7l9-4M3.5 9l9 4" />
 							</svg>
 						</button>
-						{shareToast && (
-							<div className="absolute right-0 top-full mt-1 px-2.5 py-1.5 bg-slate-800 border border-slate-700 rounded text-[10px] text-slate-300 whitespace-nowrap z-50">
-								Link copied!
-							</div>
-						)}
+						<div role="status">
+							{shareToast && (
+								<div className="absolute right-0 top-full mt-1 px-2.5 py-1.5 bg-slate-800 border border-slate-700 rounded text-[10px] text-slate-300 whitespace-nowrap z-50">
+									Link copied!
+								</div>
+							)}
+						</div>
 						{shareError && (
 							<span role="alert" className="text-xs text-red-400">
 								{shareError}
@@ -378,7 +401,7 @@ export function PlaygroundShell() {
 									tabIndex={rightPanelTab === tab.id ? 0 : -1}
 									onClick={() => setRightPanelTab(tab.id)}
 									className={[
-										"px-3 py-2 text-xs transition-colors",
+										"focus-inside px-3 py-2 text-xs transition-colors",
 										rightPanelTab === tab.id
 											? "text-slate-200 border-b-2 border-blue-500"
 											: "text-slate-400 hover:text-slate-200",
@@ -395,17 +418,11 @@ export function PlaygroundShell() {
 							aria-labelledby={`tab-${rightPanelTab}`}
 							tabIndex={0}
 							// On a short screen the drawer scrolls instead of squeezing this away.
-							className="flex-1 min-h-72 flex flex-col overflow-y-auto"
+							className="focus-inside flex-1 min-h-72 flex flex-col overflow-y-auto"
 						>
-							{/* Always here, so a screen reader hears the text arrive. */}
-							<div role="status">
-								{!fits && (
-									<p className="p-3 text-xs text-amber-300">
-										You changed the network after the last run. Train to get
-										results for this one, or change it back to see the old ones.
-									</p>
-								)}
-							</div>
+							{!fits && rightPanelTab !== "prune" && (
+								<p className="p-3 text-xs text-amber-300">{CHANGED}</p>
+							)}
 							<div className="flex-1 min-h-0">
 								{fits && rightPanelTab === "loss" && <LossCurveChart />}
 								{fits && rightPanelTab === "confusion" && <ConfusionMatrix />}
@@ -436,7 +453,7 @@ export function PlaygroundShell() {
 				</p>
 			</footer>
 
-			<TutorialOverlay />
+			<TutorialOverlay opener={tutorialOpener} />
 		</div>
 	);
 }

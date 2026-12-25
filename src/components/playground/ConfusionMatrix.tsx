@@ -223,29 +223,31 @@ export function ConfusionMatrix() {
 						role="img"
 						aria-label={`Confusion matrix, ${n} by ${n}. Rows are the true digit, columns are what the network said. The table below has every count.`}
 					/>
-					<table className="sr-only">
-						<caption>Confusion matrix counts</caption>
-						<thead>
-							<tr>
-								<th scope="col">True \ said</th>
-								{matrix.map((_, c) => (
-									<th key={c} scope="col">
-										{classLabels[c] ?? c}
-									</th>
-								))}
-							</tr>
-						</thead>
-						<tbody>
-							{matrix.map((row, r) => (
-								<tr key={r}>
-									<th scope="row">{classLabels[r] ?? r}</th>
-									{row.map((count, c) => (
-										<td key={c}>{count}</td>
+					<div className="sr-only">
+						<table>
+							<caption>Confusion matrix counts</caption>
+							<thead>
+								<tr>
+									<th scope="col">True \ said</th>
+									{matrix.map((_, c) => (
+										<th key={c} scope="col">
+											{classLabels[c] ?? c}
+										</th>
 									))}
 								</tr>
-							))}
-						</tbody>
-					</table>
+							</thead>
+							<tbody>
+								{matrix.map((row, r) => (
+									<tr key={r}>
+										<th scope="row">{classLabels[r] ?? r}</th>
+										{row.map((count, c) => (
+											<td key={c}>{count}</td>
+										))}
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
 					{tooltip && (
 						<div
 							className="absolute pointer-events-none bg-slate-800 text-slate-200 text-[10px] rounded px-2 py-1 shadow-lg border border-slate-700 whitespace-nowrap z-10"

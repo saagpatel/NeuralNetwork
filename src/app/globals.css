@@ -65,6 +65,11 @@ body {
 	outline-offset: 2px;
 }
 
+/* For controls at the edge of a box that cuts off what sticks out. */
+.focus-inside:focus-visible {
+	outline-offset: -2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,

@@ -1,11 +1,17 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { TUTORIALS } from "@/constants/tutorials";
 import { useArchitectureStore } from "@/stores/architecture-store";
+import { settingsLocked, useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
 
-export function TutorialOverlay() {
+interface TutorialOverlayProps {
+	/** The button that opens the tour menu. It gets the focus back. */
+	opener: RefObject<HTMLButtonElement | null>;
+}
+
+export function TutorialOverlay({ opener }: TutorialOverlayProps) {
 	const activeTutorialId = useUIStore((s) => s.activeTutorialId);
 	const tutorialStep = useUIStore((s) => s.tutorialStep);
 	const setTutorialStep = useUIStore((s) => s.setTutorialStep);
@@ -15,11 +21,21 @@ export function TutorialOverlay() {
 	const toggleOverfittingMode = useUIStore((s) => s.toggleOverfittingMode);
 	const applyPreset = useArchitectureStore((s) => s.applyPreset);
 
+	const locked = useTrainingStore(settingsLocked);
+	const [done, setDone] = useState(""); // the step whose changes were made last
+
 	const tutorial = TUTORIALS.find((t) => t.id === activeTutorialId);
+	const step = tutorial?.steps[tutorialStep];
+	const here = step ? `${activeTutorialId}/${tutorialStep}` : "";
+	// A step that changes settings waits while a run has them locked.
+	const waits =
+		locked &&
+		here !== done &&
+		Boolean(step?.presetId || step?.enableOverfitting);
 
 	useEffect(() => {
-		if (!tutorial) return;
-		const step = tutorial.steps[tutorialStep];
+		if (waits || here === done) return;
+		setDone(here);
 		if (!step) return;
 
 		if (step.presetId) {
@@ -34,12 +50,27 @@ export function TutorialOverlay() {
 			toggleOverfittingMode();
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [activeTutorialId, tutorialStep]);
+	}, [here, waits]);
 
-	if (!tutorial) return null;
+	const box = useRef<HTMLDivElement>(null);
+	const open = step !== undefined;
 
-	const step = tutorial.steps[tutorialStep];
-	if (!step) return null;
+	// Choosing a tour moves the focus into it, closing it moves the focus back.
+	useEffect(() => {
+		if (!open) return;
+		const back = opener.current;
+		box.current?.focus();
+		return () => {
+			if (document.activeElement === document.body) back?.focus();
+		};
+	}, [open, opener]);
+
+	// A button that switched off with this step may have dropped the focus.
+	useEffect(() => {
+		if (document.activeElement === document.body) box.current?.focus();
+	}, [here, waits]);
+
+	if (!tutorial || !step) return null;
 
 	const isLast = tutorialStep === tutorial.steps.length - 1;
 
@@ -47,7 +78,13 @@ export function TutorialOverlay() {
 		<div
 			role="dialog"
 			aria-label={tutorial.title}
-			onKeyDown={(e) => e.key === "Escape" && setActiveTutorial(null)}
+			ref={box}
+			tabIndex={-1}
+			onKeyDown={(e) => {
+				if (e.key !== "Escape") return;
+				e.preventDefault(); // used here, so an open drawer stays
+				setActiveTutorial(null);
+			}}
 			className="fixed bottom-4 right-4 w-80 bg-slate-900 border border-slate-700 rounded-lg shadow-2xl z-50"
 		>
 			<div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
@@ -78,11 +115,15 @@ export function TutorialOverlay() {
 					</button>
 				</div>
 			</div>
-			<div className="px-4 py-3">
+			<div aria-live="polite" className="px-4 py-3">
 				<p className="text-xs font-semibold text-slate-200 mb-1">
-					{step.title}
+					{waits ? "Waiting for your run" : step.title}
 				</p>
-				<p className="text-xs text-slate-400 leading-relaxed">{step.body}</p>
+				<p className="text-xs text-slate-400 leading-relaxed">
+					{waits
+						? "The next step changes the network or the settings. It starts when your run ends, or when you press Reset."
+						: step.body}
+				</p>
 			</div>
 			<div className="flex items-center justify-between px-4 py-3 border-t border-slate-800">
 				<button
@@ -109,7 +150,8 @@ export function TutorialOverlay() {
 						if (isLast) setActiveTutorial(null);
 						else setTutorialStep(tutorialStep + 1);
 					}}
-					className="text-xs text-blue-400 hover:text-blue-300 font-medium transition-colors"
+					disabled={waits}
+					className="text-xs text-blue-400 hover:text-blue-300 disabled:opacity-30 disabled:cursor-not-allowed font-medium transition-colors"
 				>
 					{isLast ? "Finish" : "Next"}
 				</button>
