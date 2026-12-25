@@ -1,6 +1,6 @@
 import * as Comlink from "comlink";
 import { validateArchitecture } from "@/lib/architecture-validator";
-import { saveBestReal } from "@/lib/best-real";
+import { keepBestReal } from "@/lib/best-real";
 import { networkKey, setupOf } from "@/lib/run-setup";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
@@ -45,10 +45,7 @@ function onComplete(metrics: FinalMetrics) {
 	const store = useTrainingStore.getState();
 	store.setStatus("complete");
 	const { realScore, bestReal } = store;
-	if (realScore !== null && (bestReal === null || realScore > bestReal)) {
-		store.setBestReal(realScore);
-		saveBestReal(realScore);
-	}
+	if (realScore !== null) store.setBestReal(keepBestReal(realScore, bestReal));
 	store.setTestMetrics({
 		loss: metrics.testLoss,
 		accuracy: metrics.testAccuracy,

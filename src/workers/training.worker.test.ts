@@ -14,11 +14,16 @@ type Worker = Record<
 	| "reset",
 	(...args: unknown[]) => Promise<unknown>
 >;
-const hold = vi.hoisted(() => ({ worker: null as unknown }));
+const hold = vi.hoisted(() => ({
+	worker: null as unknown,
+	loseGraphics: () => undefined as void,
+	checkGraphics: async () => undefined,
+}));
 vi.mock("comlink", () => ({ expose: (api: unknown) => (hold.worker = api) }));
 vi.mock("@/lib/backend-selector", () => ({
 	initTFBackend: async () => "cpu",
-	onGraphicsLost: () => undefined,
+	onGraphicsLost: (tell: () => void) => (hold.loseGraphics = tell),
+	checkGraphics: () => hold.checkGraphics(),
 }));
 
 let worker: Worker;
@@ -174,6 +179,55 @@ describe("training worker", { timeout: 30_000 }, () => {
 		await paused.done;
 		expect(paused.updates.length).toBeLessThan(300);
 		expect(paused.onComplete).not.toHaveBeenCalled();
+	});
+
+	it("gives no score once the graphics device is gone, and does not complete", async () => {
+		const gone = async () => {
+			throw new Error("lost");
+		};
+		const alive = hold.checkGraphics;
+		await run().done;
+		hold.checkGraphics = gone;
+		await expect(worker.scoreSealed()).rejects.toThrow("lost");
+		const early = run();
+		await early.done;
+		expect(early.updates.every((u) => u.valLoss === null)).toBe(true);
+		// Lost only after the last epoch was scored: two epochs, then the end.
+		let checks = 0;
+		hold.checkGraphics = () => (++checks > 2 ? gone() : alive());
+		const late = run();
+		await late.done;
+		hold.checkGraphics = alive;
+		for (const { onComplete, onError } of [early, late]) {
+			expect(onError).toHaveBeenCalledExactlyOnceWith("lost");
+			expect(onComplete).not.toHaveBeenCalled();
+		}
+	});
+
+	it("breaks out loud when the graphics device is lost, so the page drops it", async () => {
+		await run({ epochs: 1 }).done;
+		const later = vi.spyOn(globalThis, "setTimeout");
+		later.mockReturnValue(0 as unknown as ReturnType<typeof setTimeout>);
+		hold.loseGraphics();
+		const [breaks] = later.mock.calls[0];
+		later.mockRestore();
+		expect(breaks).toThrow("Graphics device lost");
+	});
+
+	it("ends only after the page has heard how the run went", async () => {
+		for (const units of [10, 11]) {
+			const { onComplete, onError, done } = run({ epochs: 1 }, units);
+			const news = units === 10 ? onComplete : onError;
+			let heard: () => void = () => undefined;
+			news.mockReturnValue(new Promise<void>((r) => (heard = r)));
+			let ended = false;
+			void done.then(() => (ended = true));
+			await vi.waitFor(() => expect(news).toHaveBeenCalledOnce(), 15_000);
+			await new Promise((r) => setTimeout(r, 50));
+			expect(ended).toBe(false);
+			heard();
+			await done;
+		}
 	});
 
 	it("frees its tensors after a run, a score and a failed run", async () => {

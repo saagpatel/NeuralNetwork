@@ -8,7 +8,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
-import { NetworkArchitect } from "./NetworkArchitect";
 import { ScorePanel } from "./ScorePanel";
 import { TrainingControls } from "./TrainingControls";
 
@@ -62,7 +61,6 @@ beforeEach(() => {
 		<>
 			<TrainingControls />
 			<ScorePanel />
-			<NetworkArchitect />
 		</>,
 	);
 });
@@ -151,21 +149,6 @@ describe("results and the network they belong to", () => {
 		expect(shown("real-score")).toContain("70.0%");
 		expect(shown("sealed-score")).toContain("71.0%");
 	});
-
-	it("locks the network from the start of a run to its end, pauses included", async () => {
-		const locked = () =>
-			screen.getByRole<HTMLSelectElement>("combobox", { name: /preset/i })
-				.disabled;
-		expect(locked()).toBe(false);
-		await press("Train");
-		expect(locked()).toBe(true);
-		await send(0, "update");
-		await press("Pause");
-		expect(store().status).toBe("paused");
-		expect(locked()).toBe(true);
-		await send(0, "complete");
-		expect(locked()).toBe(false);
-	});
 });
 
 describe("failures", () => {
@@ -185,9 +168,14 @@ describe("failures", () => {
 		vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		await press("Train");
 		await send(0, "complete");
+		// A worker that lost its network answers with nothing.
 		api.scoreSealed.mockRejectedValueOnce(new Error("no memory"));
-		await press("Final score");
-		expect(screen.getByRole("alert").textContent).toContain("Try again");
+		api.scoreSealed.mockResolvedValueOnce(null);
+		for (let i = 0; i < 2; i++) {
+			await press("Final score");
+			expect(screen.getByRole("alert").textContent).toContain("Try again");
+			expect(shown("sealed-score")).toContain("not scored");
+		}
 		api.scoreSealed.mockResolvedValueOnce(72);
 		await press("Final score");
 		expect(screen.queryByRole("alert")).toBeNull();

@@ -21,8 +21,9 @@ export interface TrainingWorkerAPI {
 		datasetId: DatasetId,
 		snapshotEveryNBatches: number,
 		onUpdate: (update: TrainingUpdate) => void,
-		onComplete: (finalMetrics: FinalMetrics) => void,
-		onError: (message: string) => void,
+		// Both are waited for, so the page has the news before `start` resolves.
+		onComplete: (finalMetrics: FinalMetrics) => void | Promise<void>,
+		onError: (message: string) => void | Promise<void>,
 		onLoadProgress: (progress: number) => void,
 	): Promise<void>;
 	pause(): Promise<void>;
