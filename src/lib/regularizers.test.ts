@@ -4,6 +4,7 @@ import { DEFAULT_TRAINING_CONFIG } from "@/constants/defaults";
 import type { NetworkConfig, TrainingConfig } from "@/types";
 import { hashBytes } from "./drawn-digits";
 import { compileModel, penaltyOf, penaltyTracker } from "./model-compiler";
+import { pruneSnapshots } from "./prune";
 import { extractWeights } from "./weight-extractor";
 
 beforeAll(async () => {
@@ -145,5 +146,65 @@ describe("regularization menu", () => {
 		expect(tracker.afterBatch(144)).toBeCloseTo(4 * before, 3);
 		const average = (256 * before + 144 * 4 * before) / 400;
 		expect(tracker.average()).toBeCloseTo(average, 3);
+	});
+});
+
+describe("pruning", () => {
+	const model = compileModel(net, training({}));
+	const snapshots = extractWeights(model);
+	const total = snapshots.reduce((n, s) => n + s.weights.length, 0);
+
+	it("at 0 changes nothing, so the score cannot move", () => {
+		const result = pruneSnapshots(snapshots, 0);
+		expect(result.snapshots).toBe(snapshots);
+		expect(result.kept).toBe(total);
+		const x = tf.randomNormal([5, 8, 8, 1], 0, 1, "float32", 9);
+		const before = (model.predict(x) as tf.Tensor).dataSync();
+		const copy = compileModel(net, training({}));
+		copy.layers.forEach((l, i) => {
+			const s = result.snapshots.find((q) => q.layerIndex === i);
+			if (s)
+				l.setWeights([tf.tensor(s.weights, s.shape), tf.tensor1d(s.biases)]);
+		});
+		expect(Array.from((copy.predict(x) as tf.Tensor).dataSync())).toEqual(
+			Array.from(before),
+		);
+	});
+
+	it("cuts as many as asked when weights tie, or the product rounds down", () => {
+		const layer = (weights: number[]) => ({
+			...{ layerIndex: 0, layerName: "a", shape: [weights.length] },
+			...{ weights: new Float32Array(weights), biases: new Float32Array(1) },
+		});
+		const tied = pruneSnapshots([layer([1, 2, 2, 2, 3]), layer([2])], 0.5);
+		expect(tied.kept).toBe(3);
+		expect(tied.snapshots.map((s) => Array.from(s.weights))).toEqual([
+			[0, 0, 0, 2, 3],
+			[2],
+		]);
+		const many = layer(Array.from({ length: 200 }, (_, i) => i + 1));
+		expect(pruneSnapshots([many], 0.29).kept).toBe(142);
+	});
+
+	it("cuts exactly the weakest kernel weights across all layers and leaves biases alone", () => {
+		for (const fraction of [0.5, 0.9, 0.995]) {
+			const { snapshots: cut, kept } = pruneSnapshots(snapshots, fraction);
+			const cutCount = Math.floor(fraction * total);
+			expect(kept).toBe(total - cutCount);
+			const left = cut
+				.flatMap((s) => Array.from(s.weights))
+				.filter((w) => w !== 0);
+			expect(left.length).toBe(total - cutCount);
+			const smallestKept = Math.min(...left.map(Math.abs));
+			const biggestCut = Math.max(
+				...snapshots.flatMap((s, i) =>
+					Array.from(s.weights)
+						.filter((_, k) => cut[i].weights[k] === 0)
+						.map(Math.abs),
+				),
+			);
+			expect(biggestCut).toBeLessThanOrEqual(smallestKept);
+			cut.forEach((s, i) => expect(s.biases).toEqual(snapshots[i].biases));
+		}
 	});
 });

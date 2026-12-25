@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
 	resume: vi.fn(async () => undefined),
 	reset: vi.fn(async () => undefined),
 	scoreSealed: vi.fn(),
+	pruneScores: vi.fn(),
 }));
 const terminate = vi.hoisted(() => vi.fn());
 vi.mock("comlink", () => ({ proxy: (value: unknown) => value }));
@@ -106,6 +107,23 @@ describe("runs that overlap", () => {
 		expect(store().status).toBe("paused");
 		await send(0, "complete");
 		expect(store().status).toBe("complete");
+	});
+
+	it("keeps no prune curve of a run that was reset while it was scored", async () => {
+		const points = [{ fraction: 0, score: 70, kept: 9, total: 9 }];
+		for (const reset of [true, false]) {
+			let ended: () => void = () => undefined;
+			let answer: (value: unknown) => void = () => undefined;
+			api.start.mockReturnValueOnce(new Promise<void>((r) => (ended = r)));
+			api.pruneScores.mockReturnValueOnce(new Promise((r) => (answer = r)));
+			await press("Train");
+			await send(reset ? 0 : 1, "complete");
+			await act(async () => ended());
+			if (reset) await press("Reset");
+			await act(async () => answer(points));
+			expect(store().pruned).toEqual(reset ? null : points[0]);
+			expect(Object.keys(store().pruneCurves)).toHaveLength(reset ? 0 : 1);
+		}
 	});
 
 	it("offers the final score only for a run on drawn digits", async () => {

@@ -8,7 +8,7 @@ An interactive neural-network playground that runs in the browser. Build dense a
 
 - Dense and convolutional network presets and a layer editor
 - "Drawn here" digits made in the browser, with nothing to download, plus loaders for MNIST, Fashion-MNIST, and CIFAR-10 if you host the files (see [data requirements](#known-risks))
-- L1 and L2 penalties on dense and convolution kernels, and a loss chart that keeps error and penalty apart
+- L1 and L2 penalties on dense and convolution kernels, a loss chart that keeps error and penalty apart, and a prune slider that cuts the weakest connections
 - Two scores side by side: drawn digits, and real handwriting the network never trains on
 - Canvas network visualization and D3 training charts
 - Activation inspection, confusion matrix, guided tutorials, and shareable URLs

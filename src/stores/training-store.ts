@@ -7,6 +7,9 @@ import {
 import type {
 	DatasetId,
 	MetricsHistoryPoint,
+	PruneCurve,
+	PruneReading,
+	RegularizationType,
 	TrainingConfig,
 	WeightSnapshot,
 } from "@/types";
@@ -39,6 +42,11 @@ interface TrainingStore {
 	realScore: number | null; // percent right on the 1,000 visible real digits
 	bestReal: number | null; // best real score of earlier runs, kept in this browser
 	sealedScore: number | null; // percent right on the sealed set, on request
+	pruneFraction: number; // 0 to 0.995 of the kernel weights cut
+	pruned: PruneReading | null; // what the network does at that pruning
+	pruneError: string | null; // why a finished run could not be scored for pruning
+	pruneCurves: Partial<Record<RegularizationType, PruneCurve>>; // last run of each kind
+	pruneSetup: string; // the settings all the curves share, see setupKey
 
 	setStatus(status: TrainingStatus): void;
 	setProgress(epoch: number, batch: number, totalBatches: number): void;
@@ -55,7 +63,15 @@ interface TrainingStore {
 	setScores(drawn: number | null, real: number | null): void;
 	setBestReal(best: number | null): void;
 	setSealedScore(score: number | null): void;
-	beginRun(epochs: number): number;
+	setPruneFraction(fraction: number): void;
+	setPruned(reading: PruneReading | null): void;
+	setPruneError(message: string): void;
+	setPruneCurve(
+		kind: RegularizationType,
+		curve: PruneCurve,
+		setup: string,
+	): void;
+	beginRun(epochs: number, datasetId: DatasetId): number;
 	reset(): void;
 }
 
@@ -73,6 +89,9 @@ const NO_RESULTS = {
 	drawnScore: null as number | null,
 	realScore: null as number | null,
 	sealedScore: null as number | null,
+	pruneFraction: 0,
+	pruned: null as PruneReading | null,
+	pruneError: null as string | null,
 };
 
 const INITIAL_STATE = {
@@ -84,6 +103,8 @@ const INITIAL_STATE = {
 	datasetId: DEFAULT_DATASET_ID as DatasetId,
 	trainingConfig: DEFAULT_TRAINING_CONFIG,
 	bestReal: null as number | null,
+	pruneCurves: {} as Partial<Record<RegularizationType, PruneCurve>>,
+	pruneSetup: "",
 };
 
 export const useTrainingStore = create<TrainingStore>()(
@@ -176,9 +197,36 @@ export const useTrainingStore = create<TrainingStore>()(
 				set({ sealedScore }, false, "setSealedScore");
 			},
 
-			/** Start a run on the chosen dataset and return its id. */
-			beginRun(totalEpochs) {
-				const { runId, datasetId } = get();
+			setPruneFraction(pruneFraction) {
+				set({ pruneFraction }, false, "setPruneFraction");
+			},
+
+			setPruned(pruned) {
+				set({ pruned }, false, "setPruned");
+			},
+
+			setPruneError(pruneError) {
+				set({ pruneError }, false, "setPruneError");
+			},
+
+			/** Keep a curve. Curves made with other settings go: they do not compare. */
+			setPruneCurve(kind, curve, pruneSetup) {
+				set(
+					(state) => ({
+						pruneSetup,
+						pruneCurves: {
+							...(state.pruneSetup === pruneSetup ? state.pruneCurves : {}),
+							[kind]: curve,
+						},
+					}),
+					false,
+					"setPruneCurve",
+				);
+			},
+
+			/** Start a run and return its id. */
+			beginRun(totalEpochs, datasetId) {
+				const { runId } = get();
 				set(
 					{
 						...NO_RESULTS,
@@ -200,6 +248,7 @@ export const useTrainingStore = create<TrainingStore>()(
 						status: "idle",
 						runId: state.runId + 1,
 						runDataset: null,
+						pruneCurves: {},
 						totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
 					}),
 					false,
