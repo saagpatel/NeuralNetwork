@@ -13,7 +13,7 @@ test("pruning at 0 changes nothing, and one chart compares plain, L1 and L2", as
 		/[\d.]+(?=%)/,
 	)![0];
 
-	await page.getByRole("button", { name: "Prune", exact: true }).click();
+	await page.getByRole("tab", { name: "Prune" }).click();
 	const readout = page.getByTestId("prune-readout");
 	// At 0 the pruned copy scores exactly what the trained network scored.
 	await page.getByRole("slider", { name: "Connections removed" }).fill("0");
@@ -27,6 +27,8 @@ test("pruning at 0 changes nothing, and one chart compares plain, L1 and L2", as
 	await expect(page.getByText("(not run)")).toHaveCount(0, {
 		timeout: 540_000,
 	});
-	const table = await page.locator("p.sr-only").innerText();
+	const table = await page
+		.getByText("Real score by share of connections removed")
+		.innerText();
 	for (const label of ["Plain", "L1", "L2"]) expect(table).toContain(label);
 });

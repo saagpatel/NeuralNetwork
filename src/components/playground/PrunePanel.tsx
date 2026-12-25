@@ -12,6 +12,8 @@ import { useUIStore } from "@/stores/ui-store";
 import { getTrainingWorker } from "@/workers/training.api";
 import { PruneChart } from "./PruneChart";
 
+export const KIND_NAMES = { none: "plain", l1: "L1", l2: "L2" };
+
 export function PrunePanel() {
 	const datasetId = useTrainingStore((s) => s.datasetId);
 	const fits = useResultsFit(); // the slider cuts the network that was trained
@@ -41,7 +43,11 @@ export function PrunePanel() {
 	);
 	const busy = useRef(false);
 
-	const ready = status === "complete" && datasetId === "drawn" && fits;
+	const ready =
+		status === "complete" &&
+		datasetId === "drawn" &&
+		fits &&
+		comparing === null;
 
 	// One check at a time. If the slider moves meanwhile, only the last value runs next.
 	async function cut(next: number) {
@@ -77,13 +83,14 @@ export function PrunePanel() {
 	if (!fits)
 		readout =
 			"You changed the network or dataset after the last run. Train to prune this one, or change it back to prune the old one.";
+	else if (locked) readout = "Wait for the training to end.";
 	else if (ready && pruneError) readout = "Move the slider to try again.";
 	else if (ready && !pruned) readout = "Scoring the network…";
 	else if (ready && pruned)
 		readout = `Kept ${pruned.kept.toLocaleString("en-US")} of ${pruned.total.toLocaleString("en-US")} connections. Real score ${pruned.score.toFixed(1)}%.`;
 
 	return (
-		<div className="p-3 flex flex-col gap-3 overflow-y-auto h-full">
+		<div className="p-3 flex flex-col gap-3">
 			<p className="text-xs font-medium text-slate-400 uppercase tracking-wider">
 				Prune
 			</p>
@@ -123,7 +130,7 @@ export function PrunePanel() {
 			>
 				{comparing === null
 					? "Train plain, L1 and L2"
-					: `Training ${{ none: "plain", l1: "L1", l2: "L2" }[comparing]}…`}
+					: `Training ${KIND_NAMES[comparing]}…`}
 			</Button>
 			<p className="text-[10px] text-slate-400">
 				Trains three networks, one after another, with your settings. L1 and L2

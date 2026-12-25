@@ -72,7 +72,7 @@ it("takes the results of a run away with Train, Reset or another network", async
 	await finishRun();
 	act(() => useArchitectureStore.getState().applyPreset("deep-dense"));
 	expect(samples()).toBeNull();
-	expect(screen.getByText(NOTICE)).not.toBeNull();
+	expect(screen.queryAllByText(NOTICE)).not.toEqual([]);
 });
 
 it("speaks of old results only when there are some, and for a dataset too", async () => {
@@ -80,12 +80,12 @@ it("speaks of old results only when there are some, and for a dataset too", asyn
 	await press("Train");
 	act(() => training().setError("no memory"));
 	act(() => training().setDataset("fashion-mnist"));
-	expect(screen.queryByText(NOTICE)).toBeNull();
+	expect(screen.queryAllByText(NOTICE)).toEqual([]);
 
 	act(() => training().setDataset("drawn"));
 	await finishRun();
 	act(() => training().setDataset("fashion-mnist")); // the layers stay the same
-	expect(screen.getByText(NOTICE)).not.toBeNull();
+	expect(screen.queryAllByText(NOTICE)).not.toEqual([]);
 	expect(samples()).toBeNull();
 });
 
@@ -177,4 +177,27 @@ it("opens when the browser refuses all storage", () => {
 	render(<PlaygroundShell />);
 	act(() => useUIStore.getState().toggleDarkMode());
 	expect(screen.getByRole("button", { name: "Train" })).not.toBeNull();
+});
+
+it("tells news from closed panels in one line outside them", async () => {
+	const news = () =>
+		screen
+			.getAllByRole("status")
+			.filter((e) => !e.closest("aside"))
+			.map((e) => e.textContent)
+			.join(" ");
+	render(<PlaygroundShell />);
+	expect(news()).toContain("Ready");
+	act(() => {
+		training().beginRun(1, "another network", null);
+		training().setStatus("complete");
+	});
+	expect(news()).toContain("You changed the network");
+	act(() => {
+		training().beginRun(1, "", "l1");
+		training().setStatus("complete");
+	});
+	expect(news()).toContain("Comparison: training L1, 2 of 3.");
+	expect(news()).toContain("Comparing");
+	expect(news()).not.toContain("Complete");
 });

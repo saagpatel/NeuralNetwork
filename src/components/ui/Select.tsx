@@ -8,6 +8,7 @@ interface SelectOption<T extends string> {
 
 interface SelectProps<T extends string> {
 	label?: string;
+	ariaLabel?: string;
 	value: T;
 	options: SelectOption<T>[];
 	onChange(value: T): void;
@@ -16,6 +17,7 @@ interface SelectProps<T extends string> {
 
 export function Select<T extends string>({
 	label,
+	ariaLabel,
 	value,
 	options,
 	onChange,
@@ -34,7 +36,7 @@ export function Select<T extends string>({
 				id={id}
 				value={value}
 				disabled={disabled}
-				aria-label={label}
+				aria-label={ariaLabel ?? label}
 				onChange={(e) => onChange(e.target.value as T)}
 				className={[
 					"w-full px-2 py-1.5 rounded bg-slate-800 border border-slate-700",

@@ -40,9 +40,9 @@ test("trains, resets and trains again with the network gone and nothing cached",
 	console.log(`drawn ${drawn}, real ${real}, ${await sealed.textContent()}`);
 
 	// The other result tabs were loaded in time too.
-	await press("Confusion");
+	await page.getByRole("tab", { name: "Confusion" }).click();
 	await expect(page.getByText(/confusion matrix/i).first()).toBeVisible();
-	await press("Activations");
+	await page.getByRole("tab", { name: "Activations" }).click();
 	await expect(page.getByText(/test samples/i)).toBeVisible();
 
 	// A new run takes the old network's scores down at once.

@@ -24,6 +24,7 @@ export function TrainingControls() {
 	const inputShape = useArchitectureStore((s) => s.inputShape);
 
 	const locked = useTrainingStore(settingsLocked);
+	const comparing = useTrainingStore((s) => s.comparing);
 	const isActive = status === "training" || status === "paused";
 	const handlePlayPause = isActive ? togglePause : startTraining;
 
@@ -141,6 +142,7 @@ export function TrainingControls() {
 					type="button"
 					onClick={toggleOverfittingMode}
 					disabled={locked}
+					aria-pressed={overfittingMode}
 					className={[
 						"px-2 py-1 rounded text-xs border transition-colors",
 						overfittingMode
@@ -157,9 +159,13 @@ export function TrainingControls() {
 
 			<div className="ml-auto">
 				<span
+					role="status"
 					className={`text-xs font-medium ${STATUS_COLORS[status] ?? "text-slate-400"}`}
 				>
-					{STATUS_LABELS[status] ?? status}
+					{/* One word for all three runs, not "Complete" after each. */}
+					{comparing && status !== "paused"
+						? "Comparing"
+						: (STATUS_LABELS[status] ?? status)}
 				</span>
 			</div>
 

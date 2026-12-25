@@ -89,7 +89,11 @@ export function ScorePanel() {
 				>
 					Final score
 				</Button>
-				<span data-testid="sealed-score" className="text-xs text-slate-300">
+				<span
+					role="status"
+					data-testid="sealed-score"
+					className="text-xs text-slate-300"
+				>
 					{sealed === null
 						? "Sealed set: not scored"
 						: `Sealed set: ${percent(sealed)}`}
