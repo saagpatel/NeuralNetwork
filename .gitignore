@@ -33,6 +33,12 @@ Thumbs.db
 
 # Large dataset binaries (run scripts/prepare-cifar10.js to generate)
 public/datasets/cifar10/*.bin
+.cache/
+
+# Playwright
+test-results/
+playwright-report/
+
 
 # Keys and signing files never belong in Git
 .env.*

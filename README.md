@@ -73,6 +73,10 @@ The app exports a static site and performs model training in the browser. Instal
 - Decide whether to implement or remove the regularization controls and URL fields.
 - Choose the CIFAR-10 hosting approach, edge-color semantics, and theme scope.
 
+## Digits
+
+`src/lib/drawn-digits.ts` can draw handwritten-looking digits. It writes each one from a few strokes with a seeded generator and paints it in plain code, so a seed gives the same bytes in every browser. `pnpm test:pixels` checks that in Chromium, Firefox and WebKit. `docs/drawn-digits-contact-sheet.png` shows 100 of them; regenerate it with `node scripts/contact-sheet.mjs`. The app does not use them yet.
+
 ## License
 
 MIT
