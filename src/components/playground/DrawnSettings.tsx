@@ -100,8 +100,8 @@ export function DrawnSettings() {
 				onChange={(v) => update({ thickness: v })}
 			/>
 			<p className="text-[10px] text-slate-400">
-				These change the digits it draws: 6,000 to train on and 1,000 for the
-				drawn score. Seed {seed}.
+				These change the digits it draws: 6,000 to train on and 1,000 to test
+				on. Seed {seed}.
 			</p>
 		</div>
 	);
