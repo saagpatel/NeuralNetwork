@@ -25,7 +25,7 @@ export function inkToFloats(ink: Uint8Array): Float32Array {
 
 /**
  * The "Drawn here" set: 6,000 drawn digits for training, then the next 1,000 of
- * the same series for the drawn score. No real digit is ever used here.
+ * the same series to test on. No real digit is ever used here.
  *
  * Digit i is drawn from mixSeed(seed, i), which is one to one in i, so no test
  * digit has the same seed as a training digit, whatever the run seed is.

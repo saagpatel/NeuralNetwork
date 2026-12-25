@@ -83,9 +83,13 @@ const worker: TrainingWorkerAPI = {
 			await initTFBackend();
 
 			// Load dataset — report download progress via onLoadProgress
-			const dataset = await loadDataset(datasetId, (_stage, progress) => {
-				onLoadProgress(progress);
-			});
+			const dataset = await loadDataset(
+				datasetId,
+				(_stage, progress) => {
+					onLoadProgress(progress);
+				},
+				trainingConfig,
+			);
 
 			const { testImages, testLabels, meta } = dataset;
 			let { trainImages, trainLabels } = dataset;
