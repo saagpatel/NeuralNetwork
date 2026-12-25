@@ -11,7 +11,7 @@ interface ButtonProps {
 }
 
 const VARIANT_CLASSES: Record<ButtonProps["variant"], string> = {
-	primary: "bg-blue-600 hover:bg-blue-500 text-white border-transparent",
+	primary: "bg-blue-600 hover:bg-blue-700 text-white border-transparent",
 	secondary: "bg-slate-700 hover:bg-slate-600 text-slate-200 border-slate-600",
 	ghost: "bg-transparent hover:bg-slate-800 text-slate-300 border-transparent",
 	danger: "bg-red-700 hover:bg-red-600 text-white border-transparent",

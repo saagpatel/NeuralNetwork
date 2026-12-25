@@ -184,6 +184,7 @@ export function TrainingControls() {
 
 			<div className="ml-auto">
 				<span
+					role="status"
 					className={`text-xs font-medium ${STATUS_COLORS[status] ?? "text-slate-400"}`}
 				>
 					{STATUS_LABELS[status] ?? status}

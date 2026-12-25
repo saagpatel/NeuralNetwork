@@ -44,7 +44,12 @@ export function TutorialOverlay() {
 	const isLast = tutorialStep === tutorial.steps.length - 1;
 
 	return (
-		<div className="fixed bottom-4 right-4 w-80 bg-slate-900 border border-slate-700 rounded-lg shadow-2xl z-50">
+		<div
+			role="dialog"
+			aria-label={tutorial.title}
+			onKeyDown={(e) => e.key === "Escape" && setActiveTutorial(null)}
+			className="fixed bottom-4 right-4 w-80 bg-slate-900 border border-slate-700 rounded-lg shadow-2xl z-50"
+		>
 			<div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
 				<span className="text-xs font-medium text-slate-300">
 					{tutorial.title}
@@ -56,6 +61,7 @@ export function TutorialOverlay() {
 					<button
 						type="button"
 						onClick={() => setActiveTutorial(null)}
+						aria-label="Close tutorial"
 						className="text-slate-400 hover:text-slate-200 transition-colors"
 					>
 						<svg

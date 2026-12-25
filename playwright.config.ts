@@ -13,5 +13,16 @@ export default defineConfig({
 		url: "http://localhost:4173",
 		reuseExistingServer: true,
 	},
-	projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+	projects: [
+		{
+			name: "chromium",
+			use: {
+				...devices["Desktop Chrome"],
+				// Playwright's own Chromium, with no keychain prompts.
+				launchOptions: {
+					args: ["--use-mock-keychain", "--password-store=basic"],
+				},
+			},
+		},
+	],
 });

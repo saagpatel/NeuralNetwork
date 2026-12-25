@@ -92,6 +92,22 @@ export function PlaygroundShell() {
 		}
 	}, []);
 
+	// Arrow keys move between the result tabs, as a screen reader expects.
+	function handleTabKeys(e: React.KeyboardEvent) {
+		const at = TABS.findIndex((t) => t.id === rightPanelTab);
+		const last = TABS.length - 1;
+		const next = {
+			ArrowRight: at >= last ? 0 : at + 1,
+			ArrowLeft: at <= 0 ? last : at - 1,
+			Home: 0,
+			End: last,
+		}[e.key];
+		if (next === undefined) return;
+		e.preventDefault();
+		setRightPanelTab(TABS[next].id);
+		document.getElementById(`tab-${TABS[next].id}`)?.focus();
+	}
+
 	async function handleShare() {
 		setShareError(null);
 		setHashParam(
@@ -112,11 +128,17 @@ export function PlaygroundShell() {
 		<div className="flex flex-col h-screen bg-slate-950 text-slate-100 overflow-hidden">
 			<SharedConfigHydrator />
 			{/* Header */}
-			<header className="flex items-center justify-between px-4 h-12 border-b border-slate-800 flex-shrink-0">
+			<header className="relative z-40 flex items-center justify-between px-4 h-12 border-b border-slate-800 bg-slate-950 flex-shrink-0">
 				<div className="flex items-center gap-3">
 					<button
 						type="button"
 						onClick={toggleArchitectPanel}
+						aria-expanded={architectPanelOpen}
+						aria-label={
+							architectPanelOpen
+								? "Hide architect panel"
+								: "Show architect panel"
+						}
 						className="p-1.5 rounded hover:bg-slate-800 transition-colors text-slate-400 hover:text-slate-200"
 						title={
 							architectPanelOpen
@@ -140,6 +162,8 @@ export function PlaygroundShell() {
 						<button
 							type="button"
 							onClick={() => setTutorialMenuOpen((v) => !v)}
+							aria-expanded={tutorialMenuOpen}
+							aria-label="Guided tutorials"
 							className="p-1.5 rounded hover:bg-slate-800 transition-colors text-slate-400 hover:text-slate-200"
 							title="Guided tutorials"
 						>
@@ -190,6 +214,7 @@ export function PlaygroundShell() {
 						<button
 							type="button"
 							onClick={handleShare}
+							aria-label="Copy share link"
 							className="p-1.5 rounded hover:bg-slate-800 transition-colors text-slate-400 hover:text-slate-200"
 							title="Copy share link"
 						>
@@ -222,6 +247,10 @@ export function PlaygroundShell() {
 					<button
 						type="button"
 						onClick={toggleMetricsPanel}
+						aria-expanded={metricsPanelOpen}
+						aria-label={
+							metricsPanelOpen ? "Hide metrics panel" : "Show metrics panel"
+						}
 						className="p-1.5 rounded hover:bg-slate-800 transition-colors text-slate-400 hover:text-slate-200"
 						title={
 							metricsPanelOpen ? "Hide metrics panel" : "Show metrics panel"
@@ -243,6 +272,9 @@ export function PlaygroundShell() {
 					<button
 						type="button"
 						onClick={toggleDarkMode}
+						aria-label={
+							darkMode ? "Switch to light mode" : "Switch to dark mode"
+						}
 						className="p-1.5 rounded hover:bg-slate-800 transition-colors text-slate-400 hover:text-slate-200"
 						title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
 					>
@@ -294,10 +326,12 @@ export function PlaygroundShell() {
 
 				{/* Left panel */}
 				<aside
+					aria-label="Dataset and network"
+					inert={!architectPanelOpen}
 					className={[
 						"flex flex-col border-r border-slate-800 overflow-y-auto flex-shrink-0",
 						"transition-all duration-200 ease-in-out",
-						"max-lg:fixed max-lg:left-0 max-lg:top-0 max-lg:h-full max-lg:z-30 lg:relative lg:z-auto",
+						"max-lg:fixed max-lg:left-0 max-lg:top-12 max-lg:h-[calc(100%-3rem)] max-lg:z-30 max-lg:bg-slate-950 lg:relative lg:z-auto",
 						architectPanelOpen ? "w-72" : "w-0 overflow-hidden",
 					].join(" ")}
 				>
@@ -323,21 +357,33 @@ export function PlaygroundShell() {
 
 				{/* Right panel */}
 				<aside
+					aria-label="Scores and results"
+					inert={!metricsPanelOpen}
 					className={[
 						"flex flex-col border-l border-slate-800 overflow-y-auto flex-shrink-0",
 						"transition-all duration-200 ease-in-out",
-						"max-lg:fixed max-lg:right-0 max-lg:top-0 max-lg:h-full max-lg:z-30 max-lg:bg-slate-950",
+						"max-lg:fixed max-lg:right-0 max-lg:top-12 max-lg:h-[calc(100%-3rem)] max-lg:z-30 max-lg:bg-slate-950",
 						metricsPanelOpen ? "w-80" : "w-0 overflow-hidden",
 					].join(" ")}
 				>
 					<div className="min-w-[320px] flex flex-col h-full">
 						<ScorePanel />
 						{/* Tab bar */}
-						<div className="flex border-b border-slate-800 flex-shrink-0">
+						<div
+							role="tablist"
+							aria-label="Results"
+							onKeyDown={handleTabKeys}
+							className="flex border-b border-slate-800 flex-shrink-0"
+						>
 							{TABS.map((tab) => (
 								<button
 									key={tab.id}
+									id={`tab-${tab.id}`}
 									type="button"
+									role="tab"
+									aria-selected={rightPanelTab === tab.id}
+									aria-controls="results-panel"
+									tabIndex={rightPanelTab === tab.id ? 0 : -1}
 									onClick={() => setRightPanelTab(tab.id)}
 									className={[
 										"px-3 py-2 text-xs transition-colors",
@@ -351,7 +397,12 @@ export function PlaygroundShell() {
 							))}
 						</div>
 						{/* Tab content */}
-						<div className="flex-1 overflow-hidden">
+						<div
+							id="results-panel"
+							role="tabpanel"
+							aria-labelledby={`tab-${rightPanelTab}`}
+							className="flex-1 overflow-hidden"
+						>
 							{rightPanelTab === "loss" && <LossCurveChart />}
 							{rightPanelTab === "confusion" && <ConfusionMatrix />}
 							{rightPanelTab === "activations" && <ActivationViewer />}

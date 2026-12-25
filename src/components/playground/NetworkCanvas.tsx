@@ -6,6 +6,7 @@ import {
 	type LayerGeometry,
 	type NetworkLayout,
 } from "@/lib/network-layout";
+import { describeNetwork } from "@/lib/network-text";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import type { WeightSnapshot } from "@/types";
@@ -430,6 +431,8 @@ export function NetworkCanvas() {
 	return (
 		<canvas
 			ref={canvasRef}
+			role="img"
+			aria-label={`Network diagram. ${describeNetwork(layers, inputShape)}`}
 			className="w-full h-full cursor-crosshair"
 			style={{ display: "block" }}
 		/>

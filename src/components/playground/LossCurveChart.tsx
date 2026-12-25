@@ -28,6 +28,11 @@ async function renderChart(
 		.join("svg")
 		.attr("width", width)
 		.attr("height", height)
+		.attr("role", "img")
+		.attr(
+			"aria-label",
+			"Loss and accuracy by epoch. The table below has every value.",
+		)
 		.style("display", "block");
 
 	// Create or reuse main group
@@ -425,7 +430,34 @@ export function LossCurveChart() {
 					<p className="text-xs text-slate-400">Train to see metrics</p>
 				</div>
 			) : (
-				<div ref={containerRef} className="flex-1 min-h-0" />
+				<>
+					<div ref={containerRef} className="flex-1 min-h-0" />
+					<table className="sr-only">
+						<caption>Loss and accuracy by epoch</caption>
+						<thead>
+							<tr>
+								<th scope="col">Epoch</th>
+								<th scope="col">Train loss</th>
+								<th scope="col">Validation loss</th>
+								<th scope="col">Penalty</th>
+								<th scope="col">Train accuracy</th>
+								<th scope="col">Validation accuracy</th>
+							</tr>
+						</thead>
+						<tbody>
+							{metricsHistory.map((m) => (
+								<tr key={m.epoch}>
+									<th scope="row">{m.epoch + 1}</th>
+									<td>{m.trainLoss.toFixed(3)}</td>
+									<td>{m.valLoss.toFixed(3)}</td>
+									<td>{(m.penalty ?? 0).toFixed(3)}</td>
+									<td>{(m.trainAccuracy * 100).toFixed(1)}%</td>
+									<td>{(m.valAccuracy * 100).toFixed(1)}%</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</>
 			)}
 		</div>
 	);

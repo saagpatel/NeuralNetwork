@@ -115,6 +115,7 @@ function drawFeatureMap(
 
 function SampleThumbnail({
 	sample,
+	index,
 	label,
 	isRGB,
 	isSelected,
@@ -122,6 +123,7 @@ function SampleThumbnail({
 	onClick,
 }: {
 	sample: unknown;
+	index: number;
 	label: string;
 	isRGB: boolean;
 	isSelected: boolean;
@@ -140,6 +142,8 @@ function SampleThumbnail({
 		<button
 			type="button"
 			onClick={onClick}
+			aria-label={`Sample ${index + 1}: ${label}, ${isCorrect ? "read correctly" : "misread"}`}
+			aria-pressed={isSelected}
 			className={[
 				"flex flex-col items-center gap-0.5 rounded cursor-pointer p-0.5",
 				isSelected
@@ -149,6 +153,7 @@ function SampleThumbnail({
 		>
 			<canvas
 				ref={canvasRef}
+				aria-hidden="true"
 				className="block"
 				style={{ width: 28, height: 28, imageRendering: "pixelated" }}
 			/>
@@ -166,7 +171,11 @@ function DenseActivationBar({ activations }: { activations: Float32Array }) {
 	const max = Math.max(...Array.from(shown)) || 1;
 
 	return (
-		<div className="flex items-end gap-px h-8 overflow-hidden">
+		<div
+			role="img"
+			aria-label={`${activations.length} neuron outputs, strongest ${max.toFixed(2)}`}
+			className="flex items-end gap-px h-8 overflow-hidden"
+		>
 			{Array.from(shown).map((v, i) => (
 				<div
 					key={i}
@@ -239,10 +248,15 @@ function ConvActivationMaps({ activation }: { activation: LayerActivation }) {
 	}, [activation, H, W, C, numMaps]);
 
 	return (
-		<div className="flex flex-wrap gap-1">
+		<div
+			role="img"
+			aria-label={`${C} feature maps, ${numMaps} shown`}
+			className="flex flex-wrap gap-1"
+		>
 			{Array.from({ length: numMaps }).map((_, f) => (
 				<canvas
 					key={f}
+					aria-hidden="true"
 					ref={(el) => {
 						canvasRefs.current[f] = el;
 					}}
@@ -394,6 +408,7 @@ export function ActivationViewer() {
 								<SampleThumbnail
 									key={i}
 									sample={sample}
+									index={i}
 									label={
 										classLabels[samples.ys[i] ?? 0] ?? String(samples.ys[i])
 									}

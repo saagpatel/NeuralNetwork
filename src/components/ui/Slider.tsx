@@ -2,6 +2,8 @@ import { useId } from "react";
 
 interface SliderProps {
 	label: string;
+	/** Longer name for screen readers when the visible label alone is unclear. */
+	ariaLabel?: string;
 	value: number;
 	min: number;
 	max: number;
@@ -13,6 +15,7 @@ interface SliderProps {
 
 export function Slider({
 	label,
+	ariaLabel,
 	value,
 	min,
 	max,
@@ -40,7 +43,7 @@ export function Slider({
 				step={step}
 				value={value}
 				disabled={disabled}
-				aria-label={label}
+				aria-label={ariaLabel ?? label}
 				aria-valuetext={displayValue}
 				onChange={(e) => onChange(parseFloat(e.target.value))}
 				className={[

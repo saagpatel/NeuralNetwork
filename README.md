@@ -41,6 +41,8 @@ If the dev server cannot start its file watcher, run `WATCHPACK_POLLING=1500 pnp
 
 Run `make check` for typecheck, formatting, lint, tests, and the static build. Use `pnpm preview` to serve the generated `out/` directory. CIFAR-10 binary files are generated locally with `node scripts/prepare-cifar10.js` and are excluded from Git.
 
+Browser checks live in `e2e/` (offline training, pruning, axe accessibility audits and a keyboard-only run). Build first, then run `pnpm test:e2e`. They need Playwright 1.62 browsers and are not part of `make check`.
+
 Local fixture checks do not exercise real dataset downloads, GPU backends, hosted CI, or deployment. UI, sharing, training, and visualization changes should be checked in a browser.
 
 ## Tech Stack
