@@ -14,7 +14,7 @@ const api = {
 };
 vi.mock("comlink", () => ({ proxy: (value: unknown) => value }));
 vi.mock("@/workers/training.api", () => ({
-	getTrainingWorker: () => ({ api }),
+	getTrainingWorker: () => ({ api, failure: new Promise(() => undefined) }),
 	terminateTrainingWorker: () => undefined,
 }));
 

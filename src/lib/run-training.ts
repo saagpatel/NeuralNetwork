@@ -5,7 +5,7 @@ import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
 import type { TrainingUpdate } from "@/types";
-import { getTrainingWorker } from "@/workers/training.api";
+import { getTrainingWorker, renewTrainingWorker } from "@/workers/training.api";
 
 interface FinalMetrics {
 	trainLoss: number;
@@ -72,8 +72,12 @@ export async function startTraining(): Promise<boolean> {
 			if (current()) handle(value);
 		});
 
+	const failed = () =>
+		current() && useTrainingStore.getState().status === "error";
+
 	try {
-		await getTrainingWorker().api.start(
+		const { api, failure } = getTrainingWorker();
+		const run = api.start(
 			{ layers, inputShape },
 			config,
 			datasetId,
@@ -85,12 +89,14 @@ export async function startTraining(): Promise<boolean> {
 				useTrainingStore.getState().setDatasetLoadProgress(p),
 			),
 		);
+		await Promise.race([run, failure]);
 	} catch (err) {
 		if (current())
 			useTrainingStore
 				.getState()
 				.setError(err instanceof Error ? err.message : String(err));
 	}
+	if (failed()) void renewTrainingWorker(failed);
 	return current() && useTrainingStore.getState().status === "complete";
 }
 

@@ -17,6 +17,7 @@ const hold = vi.hoisted(() => ({ worker: null as unknown }));
 vi.mock("comlink", () => ({ expose: (api: unknown) => (hold.worker = api) }));
 vi.mock("@/lib/backend-selector", () => ({
 	initTFBackend: async () => "cpu",
+	onGraphicsLost: () => undefined,
 }));
 
 let worker: Worker;

@@ -29,3 +29,13 @@ export async function initTFBackend(): Promise<string> {
 	console.log(`TF.js backend: ${active}`);
 	return active;
 }
+
+/** Call `tell` if the active backend loses its graphics device, as after a driver reset. */
+export function onGraphicsLost(tell: () => void): void {
+	const { gpgpu, device } = tf.backend() as {
+		gpgpu?: { gl: { canvas: EventTarget } }; // WebGL
+		device?: { lost: Promise<unknown> }; // WebGPU
+	};
+	gpgpu?.gl.canvas.addEventListener("webglcontextlost", tell);
+	void device?.lost.then(tell);
+}
