@@ -8,8 +8,12 @@
 
 export const DIGIT_SIZE = 28;
 export const DIGIT_PIXELS = DIGIT_SIZE * DIGIT_SIZE;
-/** Ink fits a box this many pixels on its longest side, like real scans. */
+/**
+ * Target length of the longest side, measured with the pen at its usual width.
+ * Harder pressure and soft edges reach further, never past INK_REACH pixels.
+ */
 export const INK_BOX = 20;
+export const INK_REACH = 22;
 const CENTER = DIGIT_SIZE / 2;
 
 /** wobble: 0 tidy to 1 loose. slant: shear, positive leans right. thickness: pen width multiplier. */
@@ -204,7 +208,8 @@ function paintSegment(img: Float64Array, a: XY, b: XY, half: number): void {
 
 /**
  * Draw one digit. The same label, seed and params always give the same bytes.
- * Ink is 0 to 255, fitted to a 20 pixel box and centered by mass in 28 by 28.
+ * Ink is 0 to 255, about 20 pixels on its longest side and never more than 22,
+ * centered by mass in 28 by 28.
  */
 export function drawDigit(
 	label: number,
