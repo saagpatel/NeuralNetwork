@@ -219,6 +219,7 @@ export function NetworkArchitect() {
 									onClick={() => removeLayer(i)}
 									className="text-slate-400 hover:text-red-400 disabled:opacity-30 transition-colors text-xs leading-none"
 									title="Remove layer"
+									aria-label={`Remove layer ${i + 1}, ${LAYER_TYPE_LABELS[layer.type] ?? layer.type}`}
 								>
 									✕
 								</button>
@@ -229,6 +230,7 @@ export function NetworkArchitect() {
 								<div className="flex flex-col gap-1.5">
 									<Slider
 										label="Units"
+										ariaLabel={`Layer ${i + 1} units`}
 										value={layer.units}
 										min={2}
 										max={512}
@@ -242,6 +244,7 @@ export function NetworkArchitect() {
 									/>
 									<Select
 										label="Activation"
+										ariaLabel={`Layer ${i + 1} activation`}
 										value={layer.activation}
 										options={ACTIVATION_OPTIONS}
 										disabled={isTraining}
@@ -256,6 +259,7 @@ export function NetworkArchitect() {
 							{layer.type === "dropout" && (
 								<Slider
 									label="Drop rate"
+									ariaLabel={`Layer ${i + 1} drop rate`}
 									value={layer.rate}
 									min={0.05}
 									max={0.5}
@@ -273,6 +277,7 @@ export function NetworkArchitect() {
 								<div className="flex flex-col gap-1.5">
 									<Slider
 										label="Filters"
+										ariaLabel={`Layer ${i + 1} filters`}
 										min={8}
 										max={128}
 										step={8}
@@ -284,6 +289,7 @@ export function NetworkArchitect() {
 									/>
 									<Select
 										label="Kernel"
+										ariaLabel={`Layer ${i + 1} kernel`}
 										value={String(layer.kernelSize) as "3" | "5" | "7"}
 										options={[
 											{ value: "3", label: "3×3" },
@@ -297,6 +303,7 @@ export function NetworkArchitect() {
 									/>
 									<Select
 										label="Stride"
+										ariaLabel={`Layer ${i + 1} stride`}
 										value={String(layer.strides) as "1" | "2"}
 										options={[
 											{ value: "1", label: "1" },
@@ -309,6 +316,7 @@ export function NetworkArchitect() {
 									/>
 									<Select
 										label="Padding"
+										ariaLabel={`Layer ${i + 1} padding`}
 										value={layer.padding}
 										options={[
 											{ value: "same", label: "same" },
@@ -324,6 +332,7 @@ export function NetworkArchitect() {
 									/>
 									<Select
 										label="Activation"
+										ariaLabel={`Layer ${i + 1} activation`}
 										value={layer.activation}
 										options={ACTIVATION_OPTIONS}
 										disabled={isTraining}
@@ -341,6 +350,7 @@ export function NetworkArchitect() {
 							{layer.type === "maxPooling2d" && (
 								<Select
 									label="Pool size"
+									ariaLabel={`Layer ${i + 1} pool size`}
 									value={String(layer.poolSize) as "2" | "3"}
 									options={[
 										{ value: "2", label: "2×2" },
@@ -377,7 +387,10 @@ export function NetworkArchitect() {
 			</div>
 
 			{/* Add layer button */}
-			<div className="relative">
+			<div
+				className="relative"
+				onKeyDown={(e) => e.key === "Escape" && setAddMenuOpen(false)}
+			>
 				<Button
 					variant="ghost"
 					size="sm"
@@ -386,6 +399,8 @@ export function NetworkArchitect() {
 						atLayerLimit ? `Maximum ${MAX_NETWORK_LAYERS} layers` : undefined
 					}
 					onClick={() => setAddMenuOpen((o) => !o)}
+					aria-expanded={addMenuOpen}
+					aria-haspopup
 					className="w-full border border-dashed border-slate-700 hover:border-slate-500 text-slate-400"
 				>
 					+ Add Layer

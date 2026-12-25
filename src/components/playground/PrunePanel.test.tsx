@@ -348,6 +348,8 @@ describe("the prune slider", () => {
 		act(() => useArchitectureStore.getState().applyPreset("deep-dense"));
 		expect(slider().disabled).toBe(true);
 		expect(readout()).toContain("You changed the network");
+		const live = screen.getByTestId("prune-readout").getAttribute("aria-live");
+		expect(live).toBe("off"); // the page says it once already
 		expect(lines()).toBe(0);
 	});
 });

@@ -16,8 +16,8 @@ test("on a 320 pixel phone each panel opens, fills no more than the screen and c
 	await expect(page.locator("body")).toBeFocused();
 
 	for (const [show, name] of [
-		["Show metrics panel", "Scores and results"],
-		["Show architect panel", "Dataset and network"],
+		["Show scores and results", "Scores and results"],
+		["Show dataset and network", "Dataset and network"],
 	]) {
 		const opener = page.getByTitle(show);
 		const panel = page.getByRole("complementary", { name });
@@ -35,8 +35,8 @@ test("on a 320 pixel phone each panel opens, fills no more than the screen and c
 	}
 
 	// The header stays in reach, and opening one drawer closes the other.
-	await page.getByTitle("Show metrics panel").click();
-	await page.getByTitle("Show architect panel").click();
+	await page.getByTitle("Show scores and results").click();
+	await page.getByTitle("Show dataset and network").click();
 	await expect(
 		page.getByRole("button", { name: "Close dataset and network" }),
 	).toBeFocused();

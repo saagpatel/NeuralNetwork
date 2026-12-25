@@ -8,6 +8,9 @@ import type { MetricsHistoryPoint } from "@/types";
 
 const MARGIN = { top: 34, right: 50, bottom: 36, left: 44 };
 
+const penalized = (data: MetricsHistoryPoint[]) =>
+	data.some((d) => (d.penalty ?? 0) > 0);
+
 function renderChart(
 	container: HTMLDivElement,
 	data: MetricsHistoryPoint[],
@@ -28,6 +31,11 @@ function renderChart(
 		.join("svg")
 		.attr("width", width)
 		.attr("height", height)
+		.attr("role", "img")
+		.attr(
+			"aria-label",
+			"Loss and accuracy by epoch. The table below has every value.",
+		)
 		.style("display", "block");
 
 	// Create or reuse main group
@@ -48,7 +56,7 @@ function renderChart(
 		.range([0, innerW]);
 
 	// With L1 or L2 the chart keeps error and penalty on separate lines.
-	const hasPenalty = data.some((d) => (d.penalty ?? 0) > 0);
+	const hasPenalty = penalized(data);
 	const maxLoss =
 		data.length > 0
 			? Math.max(
@@ -69,7 +77,9 @@ function renderChart(
 	const xAxis = d3
 		.axisBottom(xScale)
 		.ticks(Math.min(totalEpochs, 6))
-		.tickSize(-innerH);
+		.tickSize(-innerH)
+		// Epochs count from 1, as in the table and beside the Train button.
+		.tickFormat((d) => (Number.isInteger(+d) ? String(+d + 1) : ""));
 	const yAxisLeft = d3.axisLeft(yLoss).ticks(5).tickSize(-innerW);
 	const yAxisRight = d3.axisRight(yAcc).ticks(5).tickFormat(d3.format(".0%"));
 
@@ -365,7 +375,7 @@ function renderChart(
 			crosshair.attr("x1", cx).attr("x2", cx).style("display", null);
 
 			const lines2 = [
-				`Epoch ${pt.epoch}`,
+				`Epoch ${pt.epoch + 1}`,
 				`${legend[0].label} ${pt.trainLoss.toFixed(3)}`,
 				`${legend[1].label} ${pt.valLoss.toFixed(3)}`,
 				...(hasPenalty ? [`Penalty ${(pt.penalty ?? 0).toFixed(3)}`] : []),
@@ -405,6 +415,7 @@ function renderChart(
 export function LossCurveChart() {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const metricsHistory = useTrainingStore((s) => s.metricsHistory);
+	const hasPenalty = penalized(metricsHistory);
 	const totalEpochs = useTrainingStore((s) => s.totalEpochs);
 	const overfittingMode = useUIStore((s) => s.overfittingMode);
 
@@ -428,7 +439,41 @@ export function LossCurveChart() {
 					<p className="text-xs text-slate-400">Train to see metrics</p>
 				</div>
 			) : (
-				<div ref={containerRef} className="flex-1 min-h-0" />
+				<>
+					<div ref={containerRef} className="flex-1 min-h-0" />
+					{/* On the box, not the table: a table ignores the 1 pixel size. */}
+					<div className="sr-only">
+						<table>
+							<caption>Loss and accuracy by epoch</caption>
+							<thead>
+								<tr>
+									<th scope="col">Epoch</th>
+									<th scope="col">
+										{hasPenalty ? "Train error" : "Train loss"}
+									</th>
+									<th scope="col">
+										{hasPenalty ? "Validation error" : "Validation loss"}
+									</th>
+									{hasPenalty && <th scope="col">Penalty</th>}
+									<th scope="col">Train accuracy</th>
+									<th scope="col">Validation accuracy</th>
+								</tr>
+							</thead>
+							<tbody>
+								{metricsHistory.map((m) => (
+									<tr key={m.epoch}>
+										<th scope="row">{m.epoch + 1}</th>
+										<td>{m.trainLoss.toFixed(3)}</td>
+										<td>{m.valLoss.toFixed(3)}</td>
+										{hasPenalty && <td>{(m.penalty ?? 0).toFixed(3)}</td>}
+										<td>{(m.trainAccuracy * 100).toFixed(1)}%</td>
+										<td>{(m.valAccuracy * 100).toFixed(1)}%</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				</>
 			)}
 		</div>
 	);

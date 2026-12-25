@@ -22,12 +22,15 @@ import { HyperparamPanel } from "./HyperparamPanel";
 import { LossCurveChart } from "./LossCurveChart";
 import { NetworkArchitect } from "./NetworkArchitect";
 import { NetworkCanvas } from "./NetworkCanvas";
-import { PrunePanel } from "./PrunePanel";
+import { KIND_NAMES, PrunePanel } from "./PrunePanel";
 import { ScorePanel } from "./ScorePanel";
 import { SharedConfigHydrator } from "./SharedConfigHydrator";
 import { SidePanel, usePhone } from "./SidePanel";
 import { TrainingControls } from "./TrainingControls";
 import { TutorialOverlay } from "./TutorialOverlay";
+
+const CHANGED =
+	"You changed the network or dataset after the last run. Train to get new results, or change it back to see the old ones.";
 
 export function PlaygroundShell() {
 	const darkMode = useUIStore((s) => s.darkMode);
@@ -45,6 +48,7 @@ export function PlaygroundShell() {
 	const datasetId = useTrainingStore((s) => s.datasetId);
 	const trainingConfig = useTrainingStore((s) => s.trainingConfig);
 	const runId = useTrainingStore((s) => s.runId);
+	const comparing = useTrainingStore((s) => s.comparing);
 	const fits = useResultsFit();
 
 	const [shareToast, setShareToast] = useState(false);
@@ -96,6 +100,22 @@ export function PlaygroundShell() {
 		}
 	}, []);
 
+	// Arrow keys move between the result tabs, as a screen reader expects.
+	function handleTabKeys(e: React.KeyboardEvent) {
+		const at = TABS.findIndex((t) => t.id === rightPanelTab);
+		const last = TABS.length - 1;
+		const next = {
+			ArrowRight: at >= last ? 0 : at + 1,
+			ArrowLeft: at <= 0 ? last : at - 1,
+			Home: 0,
+			End: last,
+		}[e.key];
+		if (next === undefined) return;
+		e.preventDefault();
+		setRightPanelTab(TABS[next].id);
+		document.getElementById(`tab-${TABS[next].id}`)?.focus();
+	}
+
 	async function handleShare() {
 		setShareError(null);
 		setHashParam(
@@ -115,6 +135,12 @@ export function PlaygroundShell() {
 	return (
 		<div className="flex flex-col h-screen bg-slate-950 text-slate-100 overflow-hidden">
 			<SharedConfigHydrator />
+			{/* Outside the panels: news inside a closed panel is not read out. */}
+			<p role="status" className="sr-only">
+				{comparing !== null
+					? `Comparison: training ${KIND_NAMES[comparing]}, ${Object.keys(KIND_NAMES).indexOf(comparing) + 1} of 3.`
+					: !fits && CHANGED}
+			</p>
 			{/* Header */}
 			<header className="flex items-center justify-between px-4 h-12 border-b border-slate-800 flex-shrink-0">
 				<div className="flex items-center gap-3">
@@ -123,11 +149,16 @@ export function PlaygroundShell() {
 						ref={architectOpener}
 						onClick={() => togglePanel("architect")}
 						aria-expanded={architectPanelOpen}
+						aria-label={
+							architectPanelOpen
+								? "Hide dataset and network"
+								: "Show dataset and network"
+						}
 						className="p-1.5 rounded hover:bg-slate-800 transition-colors text-slate-400 hover:text-slate-200"
 						title={
 							architectPanelOpen
-								? "Hide architect panel"
-								: "Show architect panel"
+								? "Hide dataset and network"
+								: "Show dataset and network"
 						}
 					>
 						<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
@@ -146,6 +177,8 @@ export function PlaygroundShell() {
 						<button
 							type="button"
 							onClick={() => setTutorialMenuOpen((v) => !v)}
+							aria-expanded={tutorialMenuOpen}
+							aria-label="Guided tutorials"
 							className="p-1.5 rounded hover:bg-slate-800 transition-colors text-slate-400 hover:text-slate-200"
 							title="Guided tutorials"
 						>
@@ -196,6 +229,7 @@ export function PlaygroundShell() {
 						<button
 							type="button"
 							onClick={handleShare}
+							aria-label="Copy share link"
 							className="p-1.5 rounded hover:bg-slate-800 transition-colors text-slate-400 hover:text-slate-200"
 							title="Copy share link"
 						>
@@ -212,11 +246,13 @@ export function PlaygroundShell() {
 								<path d="M10 3a2 2 0 1 0 0-2M6 8a2 2 0 1 0 0-2M10 13a2 2 0 1 0 0-2M3.5 7l9-4M3.5 9l9 4" />
 							</svg>
 						</button>
-						{shareToast && (
-							<div className="absolute right-0 top-full mt-1 px-2.5 py-1.5 bg-slate-800 border border-slate-700 rounded text-[10px] text-slate-300 whitespace-nowrap z-50">
-								Link copied!
-							</div>
-						)}
+						<div role="status">
+							{shareToast && (
+								<div className="absolute right-0 top-full mt-1 px-2.5 py-1.5 bg-slate-800 border border-slate-700 rounded text-[10px] text-slate-300 whitespace-nowrap z-50">
+									Link copied!
+								</div>
+							)}
+						</div>
 						{shareError && (
 							<span role="alert" className="text-xs text-red-400">
 								{shareError}
@@ -230,9 +266,16 @@ export function PlaygroundShell() {
 						ref={metricsOpener}
 						onClick={() => togglePanel("metrics")}
 						aria-expanded={metricsPanelOpen}
+						aria-label={
+							metricsPanelOpen
+								? "Hide scores and results"
+								: "Show scores and results"
+						}
 						className="p-1.5 rounded hover:bg-slate-800 transition-colors text-slate-400 hover:text-slate-200"
 						title={
-							metricsPanelOpen ? "Hide metrics panel" : "Show metrics panel"
+							metricsPanelOpen
+								? "Hide scores and results"
+								: "Show scores and results"
 						}
 					>
 						<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
@@ -251,6 +294,9 @@ export function PlaygroundShell() {
 					<button
 						type="button"
 						onClick={toggleDarkMode}
+						aria-label={
+							darkMode ? "Switch to light mode" : "Switch to dark mode"
+						}
 						className="p-1.5 rounded hover:bg-slate-800 transition-colors text-slate-400 hover:text-slate-200"
 						title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
 					>
@@ -325,11 +371,21 @@ export function PlaygroundShell() {
 					<div className="min-w-[320px] flex flex-col h-full">
 						<ScorePanel />
 						{/* Tab bar */}
-						<div className="flex border-b border-slate-800 flex-shrink-0">
+						<div
+							role="tablist"
+							aria-label="Results"
+							onKeyDown={handleTabKeys}
+							className="flex border-b border-slate-800 flex-shrink-0"
+						>
 							{TABS.map((tab) => (
 								<button
 									key={tab.id}
+									id={`tab-${tab.id}`}
 									type="button"
+									role="tab"
+									aria-selected={rightPanelTab === tab.id}
+									aria-controls="results-panel"
+									tabIndex={rightPanelTab === tab.id ? 0 : -1}
 									onClick={() => setRightPanelTab(tab.id)}
 									className={[
 										"px-3 py-2 text-xs transition-colors",
@@ -343,20 +399,26 @@ export function PlaygroundShell() {
 							))}
 						</div>
 						{/* Tab content */}
-						<div className="flex-1 overflow-hidden">
+						<div
+							id="results-panel"
+							role="tabpanel"
+							aria-labelledby={`tab-${rightPanelTab}`}
+							tabIndex={0}
+							// On a short screen the drawer scrolls instead of squeezing this away.
+							className="flex-1 min-h-72 flex flex-col overflow-y-auto"
+						>
 							{!fits && rightPanelTab !== "prune" && (
-								<p role="status" className="p-3 text-xs text-amber-300">
-									You changed the network or dataset after the last run. Train
-									to get new results, or change it back to see the old ones.
-								</p>
+								<p className="p-3 text-xs text-amber-300">{CHANGED}</p>
 							)}
-							{fits && rightPanelTab === "loss" && <LossCurveChart />}
-							{fits && rightPanelTab === "confusion" && <ConfusionMatrix />}
-							{/* A new run starts with a new viewer, so no old sample stays. */}
-							{fits && rightPanelTab === "activations" && (
-								<ActivationViewer key={runId} />
-							)}
-							{rightPanelTab === "prune" && <PrunePanel />}
+							<div className="flex-1 min-h-0">
+								{fits && rightPanelTab === "loss" && <LossCurveChart />}
+								{fits && rightPanelTab === "confusion" && <ConfusionMatrix />}
+								{/* A new run starts with a new viewer, so no old sample stays. */}
+								{fits && rightPanelTab === "activations" && (
+									<ActivationViewer key={runId} />
+								)}
+								{rightPanelTab === "prune" && <PrunePanel />}
+							</div>
 						</div>
 					</div>
 				</SidePanel>
