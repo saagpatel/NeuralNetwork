@@ -32,10 +32,7 @@ describe("Drawn here dataset", { timeout: 30_000 }, () => {
 	});
 
 	it("draws the training digits exactly as a set of 6,000 would be drawn", () => {
-		const { trainImages } = buildDrawnDataset({
-			...DEFAULT_TRAINING_CONFIG,
-			seed: 1,
-		});
+		const { trainImages } = buildDrawnDataset(DEFAULT_TRAINING_CONFIG);
 		expect(hashOf(trainImages)).toBe(
 			hashBytes(generateDrawnSet(6000, 1).images),
 		);

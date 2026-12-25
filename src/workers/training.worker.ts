@@ -5,6 +5,7 @@ import * as Comlink from "comlink";
 import { buildActivationModel } from "@/lib/activation-extractor";
 import { initTFBackend } from "@/lib/backend-selector";
 import { loadDataset } from "@/lib/dataset-loader";
+import { makeRng, mixSeed } from "@/lib/drawn-digits";
 import { compileModel } from "@/lib/model-compiler";
 import { extractWeights } from "@/lib/weight-extractor";
 import type {
@@ -100,12 +101,12 @@ const worker: TrainingWorkerAPI = {
 			const pixelsPerImage = inputShape.reduce((a, b) => a * b, 1);
 
 			// Overfitting demo: slice training set if maxTrainSamples is set
-			let trainSize = meta.trainSize;
+			let trainSize = meta.trainSize; // at least 2 below: one to fit, one to validate
 			if (
 				trainingConfig.maxTrainSamples !== undefined &&
 				trainingConfig.maxTrainSamples < trainSize
 			) {
-				trainSize = trainingConfig.maxTrainSamples;
+				trainSize = Math.max(2, trainingConfig.maxTrainSamples);
 				trainImages = trainImages.slice(0, trainSize * pixelsPerImage);
 				trainLabels = trainLabels.slice(0, trainSize);
 			}
@@ -143,10 +144,18 @@ const worker: TrainingWorkerAPI = {
 			ysTestFlatCached.dispose();
 			model = compileModel(networkConfig, trainingConfig);
 
-			const batchesPerEpoch = Math.ceil(
-				(trainSize * (1 - trainingConfig.validationSplit)) /
-					trainingConfig.batchSize,
+			// Hold out the last part for validation, then shuffle the rest each
+			// epoch from the seed. TF.js would shuffle with Math.random.
+			const fitCount = Math.floor(
+				trainSize * (1 - trainingConfig.validationSplit),
 			);
+			const xsVal = xsReshaped.slice([fitCount], [trainSize - fitCount]);
+			const ysVal = ys.slice([fitCount], [trainSize - fitCount]);
+			const xsFit = xsReshaped.slice([0], [fitCount]);
+			const ysFit = ys.slice([0], [fitCount]);
+			tensors.push(xsVal, ysVal, xsFit, ysFit);
+			const orderSeed = trainingConfig.seed ?? Math.random() * 2 ** 32;
+			const batchesPerEpoch = Math.ceil(fitCount / trainingConfig.batchSize);
 
 			const startTime = Date.now();
 			let finalMetrics: FinalMetrics = {
@@ -169,11 +178,23 @@ const worker: TrainingWorkerAPI = {
 
 				let batchCount = 0;
 
-				await model.fit(xsReshaped, ys, {
+				const rng = makeRng(mixSeed(orderSeed, epoch));
+				const order = Array.from({ length: fitCount }, (_, i) => i);
+				for (let i = fitCount - 1; i > 0; i--) {
+					const j = Math.floor(rng() * (i + 1));
+					[order[i], order[j]] = [order[j], order[i]];
+				}
+				const orderT = tf.tensor1d(order, "int32");
+				const xsEpoch = tf.gather(xsFit, orderT);
+				const ysEpoch = tf.gather(ysFit, orderT);
+				orderT.dispose();
+				tensors.push(xsEpoch, ysEpoch); // freed below too, if fit throws
+
+				await model.fit(xsEpoch, ysEpoch, {
 					epochs: 1,
 					batchSize: trainingConfig.batchSize,
-					validationSplit: trainingConfig.validationSplit,
-					shuffle: true,
+					validationData: [xsVal, ysVal],
+					shuffle: false,
 					callbacks: {
 						onBatchEnd: async (batch, logs) => {
 							batchCount++;
@@ -253,6 +274,8 @@ const worker: TrainingWorkerAPI = {
 						},
 					},
 				});
+				xsEpoch.dispose();
+				ysEpoch.dispose();
 			}
 
 			// Preserve plain arrays for post-training inspection; release TF tensors below.

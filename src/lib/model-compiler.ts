@@ -32,6 +32,10 @@ class SeededDropout extends tf.layers.Layer {
 		const seed = mixSeed(this.seed, this.batch++);
 		return tf.dropout(x, this.rate, undefined, seed);
 	}
+
+	override getConfig() {
+		return { ...super.getConfig(), rate: this.rate, seed: this.seed };
+	}
 }
 
 /**
@@ -117,11 +121,11 @@ export function compileModel(
 
 	networkConfig.layers.forEach((layerConfig, i) => {
 		const inputShape = i === 0 ? networkConfig.inputShape : undefined;
-		// TF.js reads a seed of 0 as "no seed", so 0 becomes 1.
+		// A seed of its own for each layer. TF.js reads 0 as "no seed".
 		const seed =
 			trainingConfig.seed === undefined
 				? undefined
-				: trainingConfig.seed + i || 1;
+				: mixSeed(trainingConfig.seed, i) || 1;
 		model.add(buildLayer(layerConfig, inputShape, seed));
 	});
 
