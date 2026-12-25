@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { TUTORIALS } from "@/constants/tutorials";
 import { encodeState, setHashParam } from "@/lib/url-state";
@@ -12,6 +11,9 @@ import {
 	getTrainingWorker,
 	terminateTrainingWorker,
 } from "@/workers/training.api";
+// Plain imports: a tab loaded on demand would crash the page when offline.
+import { ActivationViewer } from "./ActivationViewer";
+import { ConfusionMatrix } from "./ConfusionMatrix";
 import { DatasetSelector } from "./DatasetSelector";
 import { DrawnSettings } from "./DrawnSettings";
 import { HyperparamPanel } from "./HyperparamPanel";
@@ -23,18 +25,6 @@ import { SharedConfigHydrator } from "./SharedConfigHydrator";
 import { SidePanel, usePhone } from "./SidePanel";
 import { TrainingControls } from "./TrainingControls";
 import { TutorialOverlay } from "./TutorialOverlay";
-
-const ConfusionMatrix = dynamic(
-	() =>
-		import("./ConfusionMatrix").then((m) => ({ default: m.ConfusionMatrix })),
-	{ ssr: false },
-);
-
-const ActivationViewer = dynamic(
-	() =>
-		import("./ActivationViewer").then((m) => ({ default: m.ActivationViewer })),
-	{ ssr: false },
-);
 
 export function PlaygroundShell() {
 	const darkMode = useUIStore((s) => s.darkMode);
@@ -77,14 +67,9 @@ export function PlaygroundShell() {
 		else toggleMetricsPanel();
 	}
 
-	// Load the training worker and the result tabs now, so that training and
-	// reading the results still work if the network drops.
+	// Load the training worker now, so Train still works if the network drops.
 	useEffect(() => {
 		getTrainingWorker();
-		void Promise.allSettled([
-			import("./ConfusionMatrix"),
-			import("./ActivationViewer"),
-		]);
 		return () => {
 			terminateTrainingWorker();
 		};

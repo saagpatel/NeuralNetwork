@@ -7,6 +7,7 @@ test("trains, resets and trains again with the network gone and nothing cached",
 	page,
 	context,
 }) => {
+	test.setTimeout(600_000); // two whole runs on a software GPU
 	let workers = 0;
 	page.on("worker", () => workers++);
 	await page.goto("/");
@@ -27,7 +28,7 @@ test("trains, resets and trains again with the network gone and nothing cached",
 	await context.setOffline(true);
 
 	await press("Train");
-	await expect(complete).toBeVisible({ timeout: 150_000 });
+	await expect(complete).toBeVisible({ timeout: 280_000 });
 	const drawn = number(await page.getByTestId("drawn-score").textContent());
 	const real = number(await page.getByTestId("real-score").textContent());
 	expect(drawn).toBeGreaterThan(90);
@@ -53,7 +54,7 @@ test("trains, resets and trains again with the network gone and nothing cached",
 	await press("Reset");
 	await expect(page.getByText("Ready", { exact: true })).toBeVisible();
 	await press("Train");
-	await expect(complete).toBeVisible({ timeout: 150_000 });
+	await expect(complete).toBeVisible({ timeout: 280_000 });
 	expect(number(await page.getByTestId("real-score").textContent())).toBe(real);
 	expect(workers).toBe(1);
 	expect(requests).toEqual([]);

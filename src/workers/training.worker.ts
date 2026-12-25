@@ -385,11 +385,11 @@ const worker: TrainingWorkerAPI = {
 
 		const model = rebuildModel();
 		if (!model) return [];
-		let activationModel: tf.LayersModel | null = null;
 		let samples: tf.Tensor | null = null;
 		let outputList: tf.Tensor[] = [];
 		try {
-			activationModel = buildActivationModel(model);
+			// It shares the layers of `model`, so disposing that one frees both.
+			const activationModel = buildActivationModel(model);
 			const pixelsPerImage = state.inputShape.reduce((a, b) => a * b, 1);
 			const data = new Float32Array(sampleIndices.length * pixelsPerImage);
 			for (const [batchIndex, sampleIndex] of sampleIndices.entries()) {
@@ -426,7 +426,6 @@ const worker: TrainingWorkerAPI = {
 		} finally {
 			samples?.dispose();
 			outputList.forEach((tensor) => tensor.dispose());
-			activationModel?.dispose();
 			disposeModel(model);
 		}
 	},

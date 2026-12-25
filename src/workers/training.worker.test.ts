@@ -4,7 +4,13 @@ import { DEFAULT_TRAINING_CONFIG } from "@/constants/defaults";
 import type { NetworkConfig, TrainingConfig, TrainingUpdate } from "@/types";
 
 type Worker = Record<
-	"pause" | "resume" | "reset" | "scoreSealed" | "start",
+	| "getActivationsBatch"
+	| "getTestSamples"
+	| "scoreSealed"
+	| "start"
+	| "pause"
+	| "resume"
+	| "reset",
 	(...args: unknown[]) => Promise<unknown>
 >;
 const hold = vi.hoisted(() => ({ worker: null as unknown }));
@@ -114,6 +120,8 @@ describe("training worker", { timeout: 30_000 }, () => {
 		const before = tf.memory().numTensors;
 		await run().done;
 		await worker.scoreSealed();
+		await worker.getTestSamples(20);
+		expect(await worker.getActivationsBatch([0, 1])).toHaveLength(2);
 		expect(tf.memory().numTensors).toBe(before);
 		for (let i = 0; i < 2; i++) {
 			const { onError, done } = run({}, 11); // 11 outputs for 10 digits
