@@ -10,6 +10,8 @@ import { useUIStore } from "@/stores/ui-store";
 import { getTrainingWorker } from "@/workers/training.api";
 import { PruneChart } from "./PruneChart";
 
+const GONE = "The trained network is gone. Train again.";
+
 export function PrunePanel() {
 	const datasetId = useTrainingStore((s) => s.datasetId);
 	const fits = useResultsFit(); // the slider cuts the network that was trained
@@ -53,7 +55,9 @@ export function PrunePanel() {
 					const scores = api.pruneScores([pruneFraction]);
 					const [reading] = (await Promise.race([scores, failure])) ?? [];
 					if (!wanted()) continue;
-					if (reading) store().setPruned(reading);
+					// A worker loaded after a failure has never seen this network.
+					if (!reading) throw new Error(GONE);
+					store().setPruned(reading);
 					return;
 				} catch (err) {
 					if (!wanted()) continue;
@@ -70,10 +74,11 @@ export function PrunePanel() {
 	if (!fits)
 		readout =
 			"You changed the network or dataset after the last run. Train to prune this one, or change it back to prune the old one.";
-	else if (ready && pruneError) readout = "Move the slider to try again.";
-	else if (ready && !pruned) readout = "Scoring the network…";
 	else if (ready && pruned)
 		readout = `Kept ${pruned.kept.toLocaleString("en-US")} of ${pruned.total.toLocaleString("en-US")} connections. Real score ${pruned.score.toFixed(1)}%.`;
+	else if (ready && !pruneError) readout = "Scoring the network…";
+	else if (ready && pruneError !== GONE)
+		readout = "Move the slider to try again.";
 
 	return (
 		<div className="p-3 flex flex-col gap-3 overflow-y-auto h-full">

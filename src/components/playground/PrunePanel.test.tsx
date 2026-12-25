@@ -201,6 +201,13 @@ describe("the prune slider", () => {
 		expect(readout()).toContain("Real score 60.0%");
 	});
 
+	it("says so when a fresh worker does not know the network", async () => {
+		api.pruneScores.mockResolvedValueOnce(null);
+		await move(0.5);
+		expect(screen.getByRole("alert").textContent).toContain("is gone");
+		expect(readout()).toBe("Train on Drawn here to use the slider.");
+	});
+
 	it("waits for a run when the network is another one, and says why", async () => {
 		act(() => useArchitectureStore.getState().applyPreset("deep-dense"));
 		expect(slider().disabled).toBe(true);
