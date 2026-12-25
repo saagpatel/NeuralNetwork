@@ -236,6 +236,12 @@ describe("older share links", () => {
 		expect(opened?.trainingConfig).toEqual(trainingConfig);
 	});
 
+	it("gives a drawn digits link without a seed the default one", () => {
+		const { seed, ...trainingConfig } = DEFAULT_TRAINING_CONFIG;
+		const link = { ...validDense, datasetId: "drawn" as const, trainingConfig };
+		expect(decodeState(encodeState(link))?.trainingConfig.seed).toBe(seed);
+	});
+
 	it("rejects pen settings out of range", () => {
 		for (const bad of [
 			{ wobble: 2 },

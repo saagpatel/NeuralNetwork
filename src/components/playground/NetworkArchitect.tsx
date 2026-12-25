@@ -8,7 +8,7 @@ import { MAX_NETWORK_LAYERS } from "@/constants/network";
 import { PRESETS } from "@/constants/presets";
 import { validateArchitecture } from "@/lib/architecture-validator";
 import { useArchitectureStore } from "@/stores/architecture-store";
-import { useTrainingStore } from "@/stores/training-store";
+import { settingsLocked, useTrainingStore } from "@/stores/training-store";
 import type { ActivationFn, LayerConfig } from "@/types";
 
 const ACTIVATION_OPTIONS: { value: ActivationFn; label: string }[] = [
@@ -101,11 +101,10 @@ export function NetworkArchitect() {
 	const removeLayer = useArchitectureStore((s) => s.removeLayer);
 	const updateLayer = useArchitectureStore((s) => s.updateLayer);
 	const applyPreset = useArchitectureStore((s) => s.applyPreset);
-	const status = useTrainingStore((s) => s.status);
 
 	const [addMenuOpen, setAddMenuOpen] = useState(false);
 
-	const isTraining = status === "training" || status === "loading";
+	const isTraining = useTrainingStore(settingsLocked);
 	const atLayerLimit = layers.length >= MAX_NETWORK_LAYERS;
 	const validationErrors = validateArchitecture(layers, inputShape);
 	const errorsByLayer = new Map<number, string[]>();

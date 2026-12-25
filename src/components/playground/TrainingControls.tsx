@@ -5,7 +5,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { validateArchitecture } from "@/lib/architecture-validator";
 import { resetTraining, startTraining, togglePause } from "@/lib/run-training";
 import { useArchitectureStore } from "@/stores/architecture-store";
-import { useTrainingStore } from "@/stores/training-store";
+import { settingsLocked, useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
 
 export function TrainingControls() {
@@ -23,6 +23,7 @@ export function TrainingControls() {
 	const layers = useArchitectureStore((s) => s.layers);
 	const inputShape = useArchitectureStore((s) => s.inputShape);
 
+	const locked = useTrainingStore(settingsLocked);
 	const isActive = status === "training" || status === "paused";
 	const handlePlayPause = isActive ? togglePause : startTraining;
 
@@ -139,15 +140,14 @@ export function TrainingControls() {
 				<button
 					type="button"
 					onClick={toggleOverfittingMode}
-					disabled={status === "training" || status === "loading"}
+					disabled={locked}
+					aria-pressed={overfittingMode}
 					className={[
 						"px-2 py-1 rounded text-xs border transition-colors",
 						overfittingMode
 							? "border-orange-500 bg-orange-500/15 text-orange-300"
 							: "border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200",
-						status === "training" || status === "loading"
-							? "opacity-40 cursor-not-allowed"
-							: "",
+						locked ? "opacity-40 cursor-not-allowed" : "",
 					]
 						.filter(Boolean)
 						.join(" ")}

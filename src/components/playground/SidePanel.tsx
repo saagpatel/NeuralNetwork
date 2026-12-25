@@ -24,6 +24,8 @@ export function usePhone(): boolean {
 }
 
 interface SidePanelProps {
+	/** From usePhone, asked once by the page so that all of it changes together. */
+	phone: boolean;
 	side: "left" | "right";
 	label: string;
 	open: boolean;
@@ -35,10 +37,10 @@ interface SidePanelProps {
 
 /** A column beside the network on a wide screen, a drawer over it on a phone. */
 export function SidePanel(props: SidePanelProps) {
-	const { side, label, open, onClose, opener, children } = props;
+	const { phone, side, label, open, onClose, opener, children } = props;
 	const panel = useRef<HTMLElement>(null);
 	const closeButton = useRef<HTMLButtonElement>(null);
-	const drawer = usePhone() && open;
+	const drawer = phone && open;
 
 	useEffect(() => {
 		if (!drawer) return;
@@ -50,6 +52,16 @@ export function SidePanel(props: SidePanelProps) {
 			if (!at || at === document.body || aside?.contains(at)) back?.focus();
 		};
 	}, [drawer, opener]);
+
+	// Listen everywhere: a tap on plain text leaves the focus outside the drawer.
+	useEffect(() => {
+		if (!drawer) return;
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === "Escape") onClose();
+		};
+		document.addEventListener("keydown", onKey);
+		return () => document.removeEventListener("keydown", onKey);
+	});
 
 	return (
 		<>
@@ -63,9 +75,6 @@ export function SidePanel(props: SidePanelProps) {
 				ref={panel}
 				aria-label={label}
 				inert={!open}
-				onKeyDown={(e) => {
-					if (drawer && e.key === "Escape") onClose();
-				}}
 				className={[
 					"flex flex-col border-slate-800 overflow-y-auto flex-shrink-0",
 					"transition-all duration-200 ease-in-out",

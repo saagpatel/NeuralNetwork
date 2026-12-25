@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { TUTORIALS } from "@/constants/tutorials";
+import { useResultsFit } from "@/lib/run-setup";
 import { encodeState, setHashParam } from "@/lib/url-state";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
@@ -42,6 +43,8 @@ export function PlaygroundShell() {
 	const inputShape = useArchitectureStore((s) => s.inputShape);
 	const datasetId = useTrainingStore((s) => s.datasetId);
 	const trainingConfig = useTrainingStore((s) => s.trainingConfig);
+	const runId = useTrainingStore((s) => s.runId);
+	const fits = useResultsFit();
 
 	const [shareToast, setShareToast] = useState(false);
 	const [shareError, setShareError] = useState<string | null>(null);
@@ -58,6 +61,7 @@ export function PlaygroundShell() {
 	// so the network shows, and opens one at a time as a drawer.
 	const phone = usePhone();
 	const [drawer, setDrawer] = useState<"architect" | "metrics" | null>(null);
+	if (!phone && drawer) setDrawer(null); // a drawer does not come back by itself
 	const architectPanelOpen = phone ? drawer === "architect" : architectColumn;
 	const metricsPanelOpen = phone ? drawer === "metrics" : metricsColumn;
 	const architectOpener = useRef<HTMLButtonElement>(null);
@@ -137,14 +141,14 @@ export function PlaygroundShell() {
 						aria-expanded={architectPanelOpen}
 						aria-label={
 							architectPanelOpen
-								? "Hide architect panel"
-								: "Show architect panel"
+								? "Hide dataset and network"
+								: "Show dataset and network"
 						}
 						className="p-1.5 rounded hover:bg-slate-800 transition-colors text-slate-400 hover:text-slate-200"
 						title={
 							architectPanelOpen
-								? "Hide architect panel"
-								: "Show architect panel"
+								? "Hide dataset and network"
+								: "Show dataset and network"
 						}
 					>
 						<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
@@ -251,11 +255,15 @@ export function PlaygroundShell() {
 						onClick={() => togglePanel("metrics")}
 						aria-expanded={metricsPanelOpen}
 						aria-label={
-							metricsPanelOpen ? "Hide metrics panel" : "Show metrics panel"
+							metricsPanelOpen
+								? "Hide scores and results"
+								: "Show scores and results"
 						}
 						className="p-1.5 rounded hover:bg-slate-800 transition-colors text-slate-400 hover:text-slate-200"
 						title={
-							metricsPanelOpen ? "Hide metrics panel" : "Show metrics panel"
+							metricsPanelOpen
+								? "Hide scores and results"
+								: "Show scores and results"
 						}
 					>
 						<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
@@ -312,6 +320,7 @@ export function PlaygroundShell() {
 			{/* Main area. On a phone the panels open as drawers inside it. */}
 			<div className="relative flex flex-1 overflow-hidden">
 				<SidePanel
+					phone={phone}
 					side="left"
 					label="Dataset and network"
 					open={architectPanelOpen}
@@ -342,6 +351,7 @@ export function PlaygroundShell() {
 				</main>
 
 				<SidePanel
+					phone={phone}
 					side="right"
 					label="Scores and results"
 					open={metricsPanelOpen}
@@ -383,12 +393,28 @@ export function PlaygroundShell() {
 							id="results-panel"
 							role="tabpanel"
 							aria-labelledby={`tab-${rightPanelTab}`}
-							className="flex-1 overflow-hidden"
+							tabIndex={0}
+							// On a short screen the drawer scrolls instead of squeezing this away.
+							className="flex-1 min-h-72 flex flex-col overflow-y-auto"
 						>
-							{rightPanelTab === "loss" && <LossCurveChart />}
-							{rightPanelTab === "confusion" && <ConfusionMatrix />}
-							{rightPanelTab === "activations" && <ActivationViewer />}
-							{rightPanelTab === "prune" && <PrunePanel />}
+							{/* Always here, so a screen reader hears the text arrive. */}
+							<div role="status">
+								{!fits && (
+									<p className="p-3 text-xs text-amber-300">
+										You changed the network after the last run. Train to get
+										results for this one, or change it back to see the old ones.
+									</p>
+								)}
+							</div>
+							<div className="flex-1 min-h-0">
+								{fits && rightPanelTab === "loss" && <LossCurveChart />}
+								{fits && rightPanelTab === "confusion" && <ConfusionMatrix />}
+								{/* A new run starts with a new viewer, so no old sample stays. */}
+								{fits && rightPanelTab === "activations" && (
+									<ActivationViewer key={runId} />
+								)}
+								{rightPanelTab === "prune" && <PrunePanel />}
+							</div>
 						</div>
 					</div>
 				</SidePanel>

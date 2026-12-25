@@ -25,7 +25,8 @@ type TrainingStatus =
 interface TrainingStore {
 	status: TrainingStatus;
 	runId: number; // goes up with each start and reset, so late news of an old run is dropped
-	runDataset: DatasetId | null; // what the current or finished run trained on
+	runNetwork: string | null; // the network the results belong to, see networkKey
+	comparing: RegularizationType | null; // the kind a comparison is training now
 	currentEpoch: number;
 	currentBatch: number;
 	totalBatches: number;
@@ -44,7 +45,9 @@ interface TrainingStore {
 	sealedScore: number | null; // percent right on the sealed set, on request
 	pruneFraction: number; // 0 to 0.995 of the kernel weights cut
 	pruned: PruneReading | null; // what the network does at that pruning
+	pruneError: string | null; // why a finished run could not be scored for pruning
 	pruneCurves: Partial<Record<RegularizationType, PruneCurve>>; // last run of each kind
+	pruneSetup: string; // the settings all the curves share, see setupKey
 
 	setStatus(status: TrainingStatus): void;
 	setProgress(epoch: number, batch: number, totalBatches: number): void;
@@ -63,8 +66,19 @@ interface TrainingStore {
 	setSealedScore(score: number | null): void;
 	setPruneFraction(fraction: number): void;
 	setPruned(reading: PruneReading | null): void;
-	setPruneCurve(kind: RegularizationType, curve: PruneCurve): void;
-	beginRun(epochs: number): number;
+	setPruneError(message: string): void;
+	setPruneCurve(
+		kind: RegularizationType,
+		curve: PruneCurve,
+		setup: string,
+	): void;
+	clearPruneCurves(): void;
+	endComparison(): void;
+	beginRun(
+		epochs: number,
+		network: string,
+		comparing: RegularizationType | null,
+	): number;
 	reset(): void;
 }
 
@@ -84,19 +98,27 @@ const NO_RESULTS = {
 	sealedScore: null as number | null,
 	pruneFraction: 0,
 	pruned: null as PruneReading | null,
+	pruneError: null as string | null,
 };
 
 const INITIAL_STATE = {
 	...NO_RESULTS,
 	status: "idle" as TrainingStatus,
 	runId: 0,
-	runDataset: null as DatasetId | null,
+	runNetwork: null as string | null,
+	comparing: null as RegularizationType | null,
 	totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
 	datasetId: DEFAULT_DATASET_ID as DatasetId,
 	trainingConfig: DEFAULT_TRAINING_CONFIG,
 	bestReal: null as number | null,
 	pruneCurves: {} as Partial<Record<RegularizationType, PruneCurve>>,
+	pruneSetup: "",
 };
+
+/** From the start of a run or a comparison to its end, pauses included, the settings are locked. */
+export const settingsLocked = (state: TrainingStore) =>
+	state.comparing !== null ||
+	["loading", "training", "paused"].includes(state.status);
 
 export const useTrainingStore = create<TrainingStore>()(
 	devtools(
@@ -136,7 +158,18 @@ export const useTrainingStore = create<TrainingStore>()(
 			},
 
 			setDataset(id) {
-				set({ datasetId: id }, false, "setDataset");
+				set(
+					({ trainingConfig }) => ({
+						datasetId: id,
+						// Settings from an old link have no seed. Drawn digits need one.
+						trainingConfig:
+							id === "drawn" && trainingConfig.seed === undefined
+								? { ...trainingConfig, seed: DEFAULT_TRAINING_CONFIG.seed }
+								: trainingConfig,
+					}),
+					false,
+					"setDataset",
+				);
 			},
 
 			setDatasetId(datasetId) {
@@ -185,23 +218,43 @@ export const useTrainingStore = create<TrainingStore>()(
 				set({ pruned }, false, "setPruned");
 			},
 
-			setPruneCurve(kind, curve) {
+			setPruneError(pruneError) {
+				set({ pruneError }, false, "setPruneError");
+			},
+
+			/** Keep a curve. Curves made with other settings go: they do not compare. */
+			setPruneCurve(kind, curve, pruneSetup) {
 				set(
-					(state) => ({ pruneCurves: { ...state.pruneCurves, [kind]: curve } }),
+					(state) => ({
+						pruneSetup,
+						pruneCurves: {
+							...(state.pruneSetup === pruneSetup ? state.pruneCurves : {}),
+							[kind]: curve,
+						},
+					}),
 					false,
 					"setPruneCurve",
 				);
 			},
 
-			/** Start a run on the chosen dataset and return its id. */
-			beginRun(totalEpochs) {
-				const { runId, datasetId } = get();
+			clearPruneCurves() {
+				set({ pruneCurves: {} }, false, "clearPruneCurves");
+			},
+
+			endComparison() {
+				set({ comparing: null }, false, "endComparison");
+			},
+
+			/** Start a run and return its id. */
+			beginRun(totalEpochs, runNetwork, comparing) {
+				const { runId } = get();
 				set(
 					{
 						...NO_RESULTS,
 						status: "loading",
 						runId: runId + 1,
-						runDataset: datasetId,
+						runNetwork,
+						comparing,
 						totalEpochs,
 					},
 					false,
@@ -216,7 +269,9 @@ export const useTrainingStore = create<TrainingStore>()(
 						...NO_RESULTS,
 						status: "idle",
 						runId: state.runId + 1,
-						runDataset: null,
+						runNetwork: null,
+						comparing: null,
+						pruneCurves: {},
 						totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
 					}),
 					false,

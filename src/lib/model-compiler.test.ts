@@ -193,4 +193,25 @@ describe("seeded dropout", () => {
 		expect(await train(0)).toEqual(await train(0));
 		expect(await train()).not.toEqual(await train());
 	});
+
+	it("gives every layer its own seed, seed 0 included", () => {
+		const twins: NetworkConfig = {
+			inputShape: [16],
+			layers: [
+				{ type: "dropout", rate: 0.5 },
+				{ type: "dropout", rate: 0.5 },
+				{ type: "dense", units: 16, activation: "relu" },
+				{ type: "dense", units: 16, activation: "relu" },
+			],
+		};
+		for (const seed of [0, 5]) {
+			const config = { ...defaultTrainingConfig, seed };
+			const { layers } = compileModel(twins, config);
+			const kernel = (i: number) => layers[i].getWeights()[0].dataSync().join();
+			expect(kernel(2)).not.toBe(kernel(3));
+			const [a, b] = [layers[0].getConfig(), layers[1].getConfig()];
+			expect(a).toMatchObject({ rate: 0.5, seed: expect.any(Number) });
+			expect(a.seed).not.toBe(b.seed);
+		}
+	});
 });

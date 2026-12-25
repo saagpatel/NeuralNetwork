@@ -1,6 +1,7 @@
 import * as tf from "@tensorflow/tfjs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { DEFAULT_TRAINING_CONFIG } from "@/constants/defaults";
+import { buildDrawnDataset } from "@/lib/drawn-dataset";
 import type { NetworkConfig, TrainingConfig, TrainingUpdate } from "@/types";
 
 type Worker = Record<
@@ -17,6 +18,7 @@ const hold = vi.hoisted(() => ({ worker: null as unknown }));
 vi.mock("comlink", () => ({ expose: (api: unknown) => (hold.worker = api) }));
 vi.mock("@/lib/backend-selector", () => ({
 	initTFBackend: async () => "cpu",
+	onGraphicsLost: () => undefined,
 }));
 
 let worker: Worker;
@@ -72,6 +74,94 @@ describe("training worker", { timeout: 30_000 }, () => {
 		expect(ends[0].weights).toHaveLength(1);
 		expect(ends[0].real).toBeGreaterThan(10);
 		expect(ends[1]).toEqual(ends[0]);
+		const other = run({ seed: 2 });
+		await other.done;
+		expect(result(other.updates).weights).not.toEqual(ends[0].weights);
+	});
+
+	it("scores the sealed set with the weights it trained", async () => {
+		// Untrained, this network gets about one digit in ten.
+		await run({ maxTrainSamples: 1000, epochs: 3, learningRate: 0.01 }).done;
+		expect(await worker.scoreSealed()).toBeGreaterThan(40);
+	});
+
+	it("draws its digits with the seed and pen of the run", async () => {
+		const pen = { seed: 5, wobble: 0.2, slant: -0.3, thickness: 1.4 };
+		await run(pen).done;
+		const { xs } = (await worker.getTestSamples(3)) as { xs: number[][][][] };
+		const config = { ...DEFAULT_TRAINING_CONFIG, ...pen };
+		const { testImages } = buildDrawnDataset(config);
+		expect(xs.flat(3)).toEqual(Array.from(testImages.subarray(0, 3 * 784)));
+	});
+
+	it("reports the error without the penalty, for batches and epochs", async () => {
+		// Steps this small leave the weights as they are, so the penalty stays
+		// what it was and the error is the one a run without a penalty reports.
+		// 400 digits in batches of 256 leave a short last batch.
+		const small = { optimizer: "sgd", learningRate: 1e-7 } as const;
+		const change = { ...small, maxTrainSamples: 500, batchSize: 256 };
+		const plain = run(change);
+		await plain.done;
+		const l1 = run({
+			...change,
+			regularization: "l1",
+			regularizationRate: 0.1,
+		});
+		await l1.done;
+		expect(l1.updates).toHaveLength(6); // two batches and an end, twice
+		for (const [i, update] of l1.updates.entries()) {
+			const { weights } = update.weightSnapshots[0];
+			const sum = weights.reduce((total, w) => total + Math.abs(w), 0);
+			expect(update.penalty).toBeCloseTo(0.1 * sum, 2);
+			expect(update.trainLoss).toBeCloseTo(plain.updates[i].trainLoss, 2);
+			expect(plain.updates[i].penalty).toBe(0);
+		}
+
+		// With real steps the epoch's penalty weighs its two batches by size.
+		const big = run({ ...change, regularization: "l1", learningRate: 0.1 });
+		await big.done;
+		const [first, last, epoch] = big.updates.map((u) => u.penalty);
+		expect(Math.abs(first - last)).toBeGreaterThan(1e-4);
+		expect(epoch).toBeCloseTo((256 * first + 144 * last) / 400, 6);
+	});
+
+	it("fits every digit but the validation ones, in a new order each epoch", async () => {
+		const pixels = (data: Float32Array) =>
+			Array.from({ length: data.length / 784 }, (_, i) =>
+				data.subarray(i * 784, (i + 1) * 784).join(),
+			);
+		const fits: { fitted: string[]; held: string[]; labels: number[] }[] = [];
+		const real = tf.LayersModel.prototype.fit;
+		const spy = vi
+			.spyOn(tf.LayersModel.prototype, "fit")
+			.mockImplementation(function (this: tf.LayersModel, x, y, args) {
+				const [valX] = args?.validationData as tf.Tensor[];
+				fits.push({
+					fitted: pixels((x as tf.Tensor).dataSync() as Float32Array),
+					held: pixels(valX.dataSync() as Float32Array),
+					labels: Array.from((y as tf.Tensor).argMax(-1).dataSync()),
+				});
+				expect(args?.shuffle).toBe(false); // the order given is the order used
+				return real.call(this, x, y, args);
+			});
+		await run().done;
+		spy.mockRestore();
+
+		const drawn = pixels(
+			buildDrawnDataset(DEFAULT_TRAINING_CONFIG).trainImages.subarray(
+				0,
+				200 * 784,
+			),
+		);
+		expect(fits).toHaveLength(2);
+		for (const { fitted, held, labels } of fits) {
+			expect(held).toEqual(drawn.slice(160));
+			expect([...fitted].sort()).toEqual(drawn.slice(0, 160).sort());
+			expect(fitted).not.toEqual(drawn.slice(0, 160));
+			// Each digit kept its own label: digit i is drawn as i modulo 10.
+			expect(labels).toEqual(fitted.map((d) => drawn.indexOf(d) % 10));
+		}
+		expect(fits[1].fitted).not.toEqual(fits[0].fitted);
 	});
 
 	it("reset ends the run, forgets its network, and the next run is untouched", async () => {

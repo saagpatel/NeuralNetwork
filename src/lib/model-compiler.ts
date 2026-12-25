@@ -32,6 +32,10 @@ class SeededDropout extends tf.layers.Layer {
 		const seed = mixSeed(this.seed, this.batch++);
 		return tf.dropout(x, this.rate, undefined, seed);
 	}
+
+	override getConfig() {
+		return { ...super.getConfig(), rate: this.rate, seed: this.seed };
+	}
 }
 
 type Penalty = ReturnType<typeof tf.regularizers.l1>;
@@ -149,7 +153,8 @@ export function penaltyOf(
 /**
  * Follows the penalty through an epoch. The loss TF.js reports includes the
  * penalty of the weights each batch started with, so call `afterBatch` once per
- * batch and subtract what it returns (or `average` for the epoch).
+ * batch and subtract what it returns (or `average` for the epoch). TF.js weighs
+ * each batch by its size, and the last one is often short, so this does too.
  */
 export function penaltyTracker(
 	model: tf.LayersModel,
@@ -157,16 +162,16 @@ export function penaltyTracker(
 ) {
 	let now = penaltyOf(model, training);
 	let sum = 0;
-	let batches = 0;
+	let samples = 0;
 	return {
-		afterBatch(): number {
+		afterBatch(size: number): number {
 			const used = now;
-			sum += used;
-			batches++;
+			sum += used * size;
+			samples += size;
 			now = penaltyOf(model, training);
 			return used;
 		},
-		average: () => (batches > 0 ? sum / batches : 0),
+		average: () => (samples > 0 ? sum / samples : 0),
 	};
 }
 
@@ -182,11 +187,11 @@ export function compileModel(
 
 	networkConfig.layers.forEach((layerConfig, i) => {
 		const inputShape = i === 0 ? networkConfig.inputShape : undefined;
-		// TF.js reads a seed of 0 as "no seed", so 0 becomes 1.
+		// A seed of its own for each layer. TF.js reads 0 as "no seed".
 		const seed =
 			trainingConfig.seed === undefined
 				? undefined
-				: trainingConfig.seed + i || 1;
+				: mixSeed(trainingConfig.seed, i) || 1;
 		model.add(buildLayer(layerConfig, inputShape, seed, penalty));
 	});
 

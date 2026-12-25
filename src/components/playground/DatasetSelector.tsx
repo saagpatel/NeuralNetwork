@@ -2,7 +2,7 @@
 
 import { DATASETS } from "@/constants/datasets";
 import { useArchitectureStore } from "@/stores/architecture-store";
-import { useTrainingStore } from "@/stores/training-store";
+import { settingsLocked, useTrainingStore } from "@/stores/training-store";
 import type { DatasetId } from "@/types";
 
 const OWN_FILE_IDS: DatasetId[] = ["mnist", "fashion-mnist", "cifar10"];
@@ -14,7 +14,7 @@ export function DatasetSelector() {
 	const setDataset = useTrainingStore((s) => s.setDataset);
 	const setInputShape = useArchitectureStore((s) => s.setInputShape);
 
-	const isTraining = ["loading", "training", "paused"].includes(status);
+	const isTraining = useTrainingStore(settingsLocked);
 
 	function handleSelect(id: DatasetId) {
 		if (isTraining) return;
@@ -47,13 +47,11 @@ export function DatasetSelector() {
 					<span className="text-xs font-medium text-slate-200">
 						{meta.name}
 					</span>
-					<div className="flex gap-1 items-center">
-						<span className="text-[10px] text-slate-400">
-							{meta.downloadSizeMB === 0
-								? "No download"
-								: `${meta.downloadSizeMB} MB`}
-						</span>
-					</div>
+					<span className="text-[10px] text-slate-400">
+						{meta.downloadSizeMB === 0
+							? "No download"
+							: `${meta.downloadSizeMB} MB`}
+					</span>
 				</div>
 				<p className="text-[10px] text-slate-400 mt-0.5 leading-tight">
 					{meta.inputShape.join("×")} · {meta.numClasses} classes ·{" "}

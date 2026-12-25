@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as tf from "@tensorflow/tfjs";
-import { initTFBackend } from "./backend-selector";
+import { initTFBackend, onGraphicsLost } from "./backend-selector";
 
 vi.mock("@tensorflow/tfjs-backend-webgpu", () => ({}));
 vi.mock("@tensorflow/tfjs", () => ({
 	setBackend: vi.fn(),
 	ready: vi.fn(),
 	getBackend: vi.fn(),
+	backend: vi.fn(),
 }));
 
 describe("initTFBackend", () => {
@@ -64,5 +65,30 @@ describe("initTFBackend", () => {
 			["webgl"],
 		]);
 		expect(tf.ready).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("onGraphicsLost", () => {
+	const using = (backend: unknown) =>
+		vi.mocked(tf.backend).mockReturnValue(backend as tf.KernelBackend);
+
+	it("hears of a lost WebGL context and a lost WebGPU device", async () => {
+		const tell = vi.fn();
+		const canvas = new EventTarget();
+		using({ gpgpu: { gl: { canvas } } });
+		onGraphicsLost(tell);
+		expect(tell).not.toHaveBeenCalled();
+		canvas.dispatchEvent(new Event("webglcontextlost"));
+		expect(tell).toHaveBeenCalledOnce();
+
+		using({ device: { lost: Promise.resolve() } });
+		onGraphicsLost(tell);
+		await Promise.resolve();
+		expect(tell).toHaveBeenCalledTimes(2);
+	});
+
+	it("does nothing on the CPU backend", () => {
+		using({});
+		expect(() => onGraphicsLost(vi.fn())).not.toThrow();
 	});
 });

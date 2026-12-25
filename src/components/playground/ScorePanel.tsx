@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { loadBestReal } from "@/lib/best-real";
+import { useResultsFit } from "@/lib/run-setup";
 import { useTrainingStore } from "@/stores/training-store";
 import { getTrainingWorker } from "@/workers/training.api";
 
@@ -13,13 +14,15 @@ function percent(value: number | null): string {
 export function ScorePanel() {
 	const datasetId = useTrainingStore((s) => s.datasetId);
 	const status = useTrainingStore((s) => s.status);
-	const drawn = useTrainingStore((s) => s.drawnScore);
-	const real = useTrainingStore((s) => s.realScore);
+	// Scores of another network are not shown beside this one.
+	const fits = useResultsFit();
+	const drawn = useTrainingStore((s) => (fits ? s.drawnScore : null));
+	const real = useTrainingStore((s) => (fits ? s.realScore : null));
 	const best = useTrainingStore((s) => s.bestReal);
-	const sealed = useTrainingStore((s) => s.sealedScore);
+	const sealed = useTrainingStore((s) => (fits ? s.sealedScore : null));
 	const runId = useTrainingStore((s) => s.runId);
-	const runDataset = useTrainingStore((s) => s.runDataset);
 	const [scoring, setScoring] = useState<number | null>(null); // the run being scored
+	const [failed, setFailed] = useState<number | null>(null); // the run it failed for
 
 	useEffect(() => {
 		const saved = loadBestReal();
@@ -30,11 +33,17 @@ export function ScorePanel() {
 
 	async function finalScore() {
 		setScoring(runId);
+		setFailed(null);
 		try {
-			const score = await getTrainingWorker().api.scoreSealed();
+			const { api, failure } = getTrainingWorker();
+			const score = await Promise.race([api.scoreSealed(), failure]);
+			if (score === null) throw new Error("The worker has no trained network");
 			const store = useTrainingStore.getState();
 			// The answer belongs to the run it was asked for, not to a newer one.
 			if (store.runId === runId) store.setSealedScore(score);
+		} catch (error) {
+			console.warn("Sealed set not scored", error);
+			setFailed(runId);
 		} finally {
 			setScoring((run) => (run === runId ? null : run));
 		}
@@ -72,7 +81,7 @@ export function ScorePanel() {
 					size="sm"
 					disabled={
 						status !== "complete" ||
-						runDataset !== "drawn" ||
+						!fits ||
 						scoring === runId ||
 						sealed !== null
 					}
@@ -80,12 +89,21 @@ export function ScorePanel() {
 				>
 					Final score
 				</Button>
-				<span data-testid="sealed-score" className="text-xs text-slate-300">
+				<span
+					role="status"
+					data-testid="sealed-score"
+					className="text-xs text-slate-300"
+				>
 					{sealed === null
 						? "Sealed set: not scored"
 						: `Sealed set: ${percent(sealed)}`}
 				</span>
 			</div>
+			{fits && failed === runId && (
+				<p role="alert" className="text-xs text-red-400">
+					The sealed set could not be scored. Try again, or train again first.
+				</p>
+			)}
 			<p className="text-[10px] text-slate-400">
 				The sealed set is 1,797 scans from 13 other writers. It is scored only
 				when you press the button.

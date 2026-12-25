@@ -3,7 +3,7 @@ import "@tensorflow/tfjs-backend-webgpu";
 import * as tf from "@tensorflow/tfjs";
 import * as Comlink from "comlink";
 import { buildActivationModel } from "@/lib/activation-extractor";
-import { initTFBackend } from "@/lib/backend-selector";
+import { initTFBackend, onGraphicsLost } from "@/lib/backend-selector";
 import { loadDataset } from "@/lib/dataset-loader";
 import { makeRng, mixSeed } from "@/lib/drawn-digits";
 import { compileModel, penaltyTracker } from "@/lib/model-compiler";
@@ -68,7 +68,18 @@ let pruneQueue: Promise<unknown> = Promise.resolve();
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 // Chosen once: choosing again would pull the backend from under a run that is ending.
-let backend: Promise<string> | undefined;
+let backend: Promise<void> | undefined;
+
+async function startBackend() {
+	await initTFBackend();
+	// Without its device every call waits for good. An error nobody catches
+	// tells the page to drop this worker and load another.
+	onGraphicsLost(() => {
+		setTimeout(() => {
+			throw new Error("Graphics device lost");
+		});
+	});
+}
 
 /** Rebuild the trained network from the weights kept after training. */
 function rebuildModel(
@@ -127,7 +138,7 @@ const worker: TrainingWorkerAPI = {
 		let model: tf.LayersModel | null = null;
 
 		try {
-			await (backend ??= initTFBackend());
+			await (backend ??= startBackend());
 
 			// Load dataset — report download progress via onLoadProgress
 			const dataset = await loadDataset(
@@ -197,7 +208,7 @@ const worker: TrainingWorkerAPI = {
 			const drawnSet = { images: testImages, labels: testLabels };
 
 			// Hold out the last part for validation, then shuffle the rest each
-			// epoch from the seed so runs can be compared.
+			// epoch from the seed. TF.js would shuffle with Math.random.
 			const fitCount = Math.floor(
 				trainSize * (1 - trainingConfig.validationSplit),
 			);
@@ -206,7 +217,7 @@ const worker: TrainingWorkerAPI = {
 			const xsFit = xsReshaped.slice([0], [fitCount]);
 			const ysFit = ys.slice([0], [fitCount]);
 			tensors.push(xsVal, ysVal, xsFit, ysFit);
-
+			const orderSeed = trainingConfig.seed ?? Math.random() * 2 ** 32;
 			const batchesPerEpoch = Math.ceil(fitCount / trainingConfig.batchSize);
 
 			const startTime = Date.now();
@@ -224,7 +235,7 @@ const worker: TrainingWorkerAPI = {
 				// error can be reported without it.
 				const penalties = penaltyTracker(model, trainingConfig);
 
-				const rng = makeRng(mixSeed(trainingConfig.seed ?? 1, epoch));
+				const rng = makeRng(mixSeed(orderSeed, epoch));
 				const order = Array.from({ length: fitCount }, (_, i) => i);
 				for (let i = fitCount - 1; i > 0; i--) {
 					const j = Math.floor(rng() * (i + 1));
@@ -244,7 +255,7 @@ const worker: TrainingWorkerAPI = {
 					callbacks: {
 						onBatchEnd: async (batch, logs) => {
 							batchCount++;
-							const penaltyUsed = penalties.afterBatch();
+							const penaltyUsed = penalties.afterBatch(logs?.size ?? 0);
 							if (batchCount % snapshotEveryNBatches === 0) {
 								const snapshots = extractWeights(model!);
 								onUpdate({

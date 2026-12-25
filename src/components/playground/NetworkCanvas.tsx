@@ -8,6 +8,7 @@ import {
 } from "@/lib/network-layout";
 import { describeNetwork } from "@/lib/network-text";
 import { useArchitectureStore } from "@/stores/architecture-store";
+import { useResultsFit } from "@/lib/run-setup";
 import { useTrainingStore } from "@/stores/training-store";
 import type { WeightSnapshot } from "@/types";
 
@@ -365,6 +366,7 @@ export function NetworkCanvas() {
 
 	const layers = useArchitectureStore((s) => s.layers);
 	const inputShape = useArchitectureStore((s) => s.inputShape);
+	const fits = useResultsFit(); // old weights say nothing about a new network
 
 	// Subscribe to weight snapshots outside of React's render cycle
 	useEffect(() => {
@@ -397,13 +399,14 @@ export function NetworkCanvas() {
 
 		const render = () => {
 			if (layoutRef.current) {
-				drawNetwork(ctx, layoutRef.current, weightsRef.current, dpr);
+				const weights = fits ? weightsRef.current : [];
+				drawNetwork(ctx, layoutRef.current, weights, dpr);
 			}
 			animFrameRef.current = requestAnimationFrame(render);
 		};
 		animFrameRef.current = requestAnimationFrame(render);
 		return () => cancelAnimationFrame(animFrameRef.current);
-	}, []);
+	}, [fits]);
 
 	// Handle canvas resize via ResizeObserver
 	useEffect(() => {

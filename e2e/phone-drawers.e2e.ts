@@ -16,8 +16,8 @@ test("on a 320 pixel phone each panel opens, fills no more than the screen and c
 	await expect(page.locator("body")).toBeFocused();
 
 	for (const [show, name] of [
-		["Show metrics panel", "Scores and results"],
-		["Show architect panel", "Dataset and network"],
+		["Show scores and results", "Scores and results"],
+		["Show dataset and network", "Dataset and network"],
 	]) {
 		const opener = page.getByTitle(show);
 		const panel = page.getByRole("complementary", { name });
@@ -35,8 +35,8 @@ test("on a 320 pixel phone each panel opens, fills no more than the screen and c
 	}
 
 	// The header stays in reach, and opening one drawer closes the other.
-	await page.getByTitle("Show metrics panel").click();
-	await page.getByTitle("Show architect panel").click();
+	await page.getByTitle("Show scores and results").click();
+	await page.getByTitle("Show dataset and network").click();
 	await expect(
 		page.getByRole("button", { name: "Close dataset and network" }),
 	).toBeFocused();
@@ -51,4 +51,39 @@ test("on a laptop both panels start open and have no close button", async ({
 	for (const name of ["Scores and results", "Dataset and network"])
 		await expect(page.getByRole("complementary", { name })).toBeInViewport();
 	await expect(page.getByRole("button", { name: /^Close / })).toHaveCount(0);
+});
+
+test("on a short phone a drawer scrolls to all of its content", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 568, height: 320 });
+	await page.goto("/");
+	await page.getByTitle("Show scores and results").click();
+	const results = page.getByRole("tabpanel");
+	await page.getByRole("tab", { name: "Prune" }).click();
+	const button = results.getByRole("button", { name: /Train plain/ });
+	const box = await results.boundingBox();
+	expect(box?.height).toBeGreaterThan(250);
+	await button.scrollIntoViewIfNeeded();
+	await expect(button).toBeInViewport({ ratio: 1 });
+	// Escape works after a tap on plain text, with the focus nowhere.
+	await page.getByText("Real handwriting", { exact: true }).click();
+	await page.keyboard.press("Escape");
+	await expect(page.getByTitle("Show scores and results")).toBeFocused();
+});
+
+test("a drawer left open does not come back after a turn of the screen", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 800, height: 600 });
+	await page.goto("/");
+	await page.getByTitle("Show scores and results").click();
+	await expect(
+		page.getByRole("button", { name: "Close scores and results" }),
+	).toBeFocused();
+	await page.setViewportSize({ width: 1100, height: 600 });
+	const open = page.locator("aside:not([inert])");
+	await expect(open).toHaveCount(2); // both are columns now
+	await page.setViewportSize({ width: 800, height: 600 });
+	await expect(open).toHaveCount(0);
 });
