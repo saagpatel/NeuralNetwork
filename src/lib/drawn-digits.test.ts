@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { PIXEL_FIXTURES } from "./drawn-digits.fixtures";
 import {
 	DIGIT_PIXELS,
+	CENTER_TOLERANCE,
+	DEFAULT_DRAW_PARAMS,
 	DIGIT_SIZE,
+	DRAW_LIMITS,
 	INK_BOX,
 	INK_REACH,
 	drawDigit,
@@ -42,7 +45,7 @@ describe("drawn digits", () => {
 		]);
 	});
 
-	it("keeps ink within 22 pixels, centered by mass, at every pen setting", () => {
+	it("keeps ink within reach and centered by mass at every pen setting", () => {
 		const pens = [
 			undefined,
 			{ wobble: 1, slant: 0.5, thickness: 1.6 },
@@ -55,7 +58,10 @@ describe("drawn digits", () => {
 				drawDigit(n % 10, mixSeed(3, n), pen),
 			),
 		);
-		draws.push(drawDigit(2, 1285651844)); // 21 pixels tall
+		draws.push(
+			drawDigit(2, 1285651844), // 21 pixels tall
+			drawDigit(1, 45382, { wobble: 1, slant: 0.5, thickness: 1.6 }), // moved up by 2
+		);
 		for (const img of draws) {
 			let mass = 0;
 			let sx = 0;
@@ -77,8 +83,21 @@ describe("drawn digits", () => {
 			expect(longest).toBeLessThanOrEqual(INK_REACH);
 			expect(longest).toBeGreaterThanOrEqual(INK_BOX - 1);
 			expect(mass).toBeGreaterThan(255 * 20);
-			expect(Math.abs(sx / mass - 14)).toBeLessThan(1.5);
-			expect(Math.abs(sy / mass - 14)).toBeLessThan(1.5);
+			expect(Math.abs(sx / mass - 14)).toBeLessThanOrEqual(CENTER_TOLERANCE);
+			expect(Math.abs(sy / mass - 14)).toBeLessThanOrEqual(CENTER_TOLERANCE);
+		}
+	});
+
+	it("refuses pen settings outside its limits", () => {
+		const pen = DEFAULT_DRAW_PARAMS;
+		for (const [key, [low, high]] of Object.entries(DRAW_LIMITS)) {
+			expect(() => drawDigit(4, 1914, { ...pen, [key]: low })).not.toThrow();
+			expect(() => drawDigit(4, 1914, { ...pen, [key]: high })).not.toThrow();
+			for (const bad of [low - 0.01, high + 0.01, NaN]) {
+				expect(() => drawDigit(4, 1914, { ...pen, [key]: bad })).toThrow(
+					RangeError,
+				);
+			}
 		}
 	});
 });
