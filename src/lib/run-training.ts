@@ -1,5 +1,6 @@
 import * as Comlink from "comlink";
 import { validateArchitecture } from "@/lib/architecture-validator";
+import { saveBestReal } from "@/lib/best-real";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
@@ -45,13 +46,10 @@ function onUpdate(update: TrainingUpdate) {
 function onComplete(metrics: FinalMetrics) {
 	const store = useTrainingStore.getState();
 	store.setStatus("complete");
-	store.setSealedScore(null);
-	store.setPruneFraction(0);
-	store.setPruned(null);
 	const { realScore, bestReal } = store;
 	if (realScore !== null && (bestReal === null || realScore > bestReal)) {
 		store.setBestReal(realScore);
-		localStorage.setItem("nnp-best-real", String(realScore));
+		saveBestReal(realScore);
 	}
 	store.setTestMetrics({
 		loss: metrics.testLoss,
@@ -73,6 +71,11 @@ export async function startTraining(): Promise<void> {
 		? { ...store.trainingConfig, maxTrainSamples: 500, epochs: 50 }
 		: store.trainingConfig;
 	store.setStatus("loading");
+	// The old scores and cuts belong to the network this run replaces.
+	store.setScores(null, null);
+	store.setSealedScore(null);
+	store.setPruneFraction(0);
+	store.setPruned(null);
 	store.setTotalEpochs(config.epochs);
 
 	try {

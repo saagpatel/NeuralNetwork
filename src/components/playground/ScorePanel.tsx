@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { loadBestReal } from "@/lib/best-real";
 import { useTrainingStore } from "@/stores/training-store";
 import { getTrainingWorker } from "@/workers/training.api";
 
@@ -19,7 +20,7 @@ export function ScorePanel() {
 	const [busy, setBusy] = useState(false);
 
 	useEffect(() => {
-		const saved = Number(localStorage.getItem("nnp-best-real"));
+		const saved = loadBestReal();
 		if (saved > 0) useTrainingStore.getState().setBestReal(saved);
 	}, []);
 

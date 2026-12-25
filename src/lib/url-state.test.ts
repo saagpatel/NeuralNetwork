@@ -231,14 +231,9 @@ describe("older share links", () => {
 			slant: -0.3,
 			thickness: 1.2,
 		};
-		const state = {
-			...validDense,
-			datasetId: "drawn" as const,
-			trainingConfig,
-		};
-		expect(decodeState(encodeState(state))?.trainingConfig).toEqual(
-			trainingConfig,
-		);
+		const link = { ...validDense, datasetId: "drawn" as const, trainingConfig };
+		const opened = decodeState(encodeState(link));
+		expect(opened?.trainingConfig).toEqual(trainingConfig);
 	});
 
 	it("rejects pen settings out of range", () => {
