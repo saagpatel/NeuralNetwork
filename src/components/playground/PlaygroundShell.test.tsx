@@ -12,7 +12,9 @@ const api = {
 	start: () => new Promise(() => undefined),
 	reset: async () => undefined,
 	getTestSamples: async () => ({ xs: [image], ys: [3] }),
-	getActivationsBatch: async () => [[]],
+	getActivationsBatch: async () => [
+		[{ layerName: "output", shape: [1, 2], data: new Float32Array([0, 1]) }],
+	],
 };
 vi.mock("comlink", () => ({ proxy: (value: unknown) => value }));
 vi.mock("@/workers/training.api", () => ({
