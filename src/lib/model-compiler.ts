@@ -153,7 +153,8 @@ export function penaltyOf(
 /**
  * Follows the penalty through an epoch. The loss TF.js reports includes the
  * penalty of the weights each batch started with, so call `afterBatch` once per
- * batch and subtract what it returns (or `average` for the epoch).
+ * batch and subtract what it returns (or `average` for the epoch). TF.js weighs
+ * each batch by its size, and the last one is often short, so this does too.
  */
 export function penaltyTracker(
 	model: tf.LayersModel,
@@ -161,16 +162,16 @@ export function penaltyTracker(
 ) {
 	let now = penaltyOf(model, training);
 	let sum = 0;
-	let batches = 0;
+	let samples = 0;
 	return {
-		afterBatch(): number {
+		afterBatch(size: number): number {
 			const used = now;
-			sum += used;
-			batches++;
+			sum += used * size;
+			samples += size;
 			now = penaltyOf(model, training);
 			return used;
 		},
-		average: () => (batches > 0 ? sum / batches : 0),
+		average: () => (samples > 0 ? sum / samples : 0),
 	};
 }
 

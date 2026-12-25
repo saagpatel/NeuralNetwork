@@ -244,7 +244,7 @@ const worker: TrainingWorkerAPI = {
 					callbacks: {
 						onBatchEnd: async (batch, logs) => {
 							batchCount++;
-							const penaltyUsed = penalties.afterBatch();
+							const penaltyUsed = penalties.afterBatch(logs?.size ?? 0);
 							if (batchCount % snapshotEveryNBatches === 0) {
 								const snapshots = extractWeights(model!);
 								onUpdate({

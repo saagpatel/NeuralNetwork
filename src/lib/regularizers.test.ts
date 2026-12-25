@@ -122,7 +122,7 @@ describe("regularization menu", () => {
 			shuffle: false,
 			callbacks: {
 				onBatchEnd: async (_b, logs) => {
-					reported = tracker.afterBatch() > 0 ? (logs?.loss ?? 0) : 0;
+					reported = tracker.afterBatch(32) > 0 ? (logs?.loss ?? 0) : 0;
 				},
 			},
 		});
@@ -130,6 +130,22 @@ describe("regularization menu", () => {
 		// One batch with a tiny step: the loss it reported held the weights' penalty plus the error.
 		expect(reported - tracker.average()).toBeCloseTo(error.dataSync()[0], 3);
 		expect(tracker.average()).toBeGreaterThan(0.01);
+	});
+
+	it("tracks the penalty from before each step and weighs batches by size", () => {
+		const config = training({ regularization: "l2", regularizationRate: 0.1 });
+		const model = compileModel(net, config);
+		const tracker = penaltyTracker(model, config);
+		const before = penaltyOf(model, config);
+		/** A "step" that doubles every weight, so an L2 penalty grows fourfold. */
+		const step = () =>
+			model.setWeights(model.getWeights().map((w) => w.mul(2)));
+		step();
+		expect(tracker.afterBatch(256)).toBeCloseTo(before, 4);
+		step();
+		expect(tracker.afterBatch(144)).toBeCloseTo(4 * before, 3);
+		const average = (256 * before + 144 * 4 * before) / 400;
+		expect(tracker.average()).toBeCloseTo(average, 3);
 	});
 });
 
@@ -153,6 +169,21 @@ describe("pruning", () => {
 		expect(Array.from((copy.predict(x) as tf.Tensor).dataSync())).toEqual(
 			Array.from(before),
 		);
+	});
+
+	it("cuts as many as asked when weights tie, or the product rounds down", () => {
+		const layer = (weights: number[]) => ({
+			...{ layerIndex: 0, layerName: "a", shape: [weights.length] },
+			...{ weights: new Float32Array(weights), biases: new Float32Array(1) },
+		});
+		const tied = pruneSnapshots([layer([1, 2, 2, 2, 3]), layer([2])], 0.5);
+		expect(tied.kept).toBe(3);
+		expect(tied.snapshots.map((s) => Array.from(s.weights))).toEqual([
+			[0, 0, 0, 2, 3],
+			[2],
+		]);
+		const many = layer(Array.from({ length: 200 }, (_, i) => i + 1));
+		expect(pruneSnapshots([many], 0.29).kept).toBe(142);
 	});
 
 	it("cuts exactly the weakest kernel weights across all layers and leaves biases alone", () => {

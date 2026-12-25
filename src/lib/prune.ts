@@ -12,13 +12,14 @@ export interface Pruned {
  * across every layer at once. Biases are copied untouched. At 0 nothing is cut.
  * Ties at the cut are broken by position, so the same input always gives the
  * same result and exactly floor(fraction * total) weights are zeroed.
+ * The small nudge is for products like 0.29 * 200, which comes out just below 58.
  */
 export function pruneSnapshots(
 	snapshots: WeightSnapshot[],
 	fraction: number,
 ): Pruned {
 	const total = snapshots.reduce((n, s) => n + s.weights.length, 0);
-	const cut = Math.min(total, Math.floor(fraction * total));
+	const cut = Math.min(total, Math.floor(fraction * total + 1e-6));
 	if (cut <= 0) return { snapshots, kept: total, total };
 
 	const magnitudes = new Float32Array(total);
