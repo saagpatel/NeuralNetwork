@@ -13,6 +13,9 @@ import { getTrainingWorker } from "@/workers/training.api";
 import { PruneChart } from "./PruneChart";
 
 export const KIND_NAMES = { none: "plain", l1: "L1", l2: "L2" };
+/** The network the results belong to. After a comparison the menu names another. */
+export const networkName = (kind: keyof typeof KIND_NAMES) =>
+	`${KIND_NAMES[kind]} network`;
 const GONE = "The trained network is gone. Train again.";
 
 export function PrunePanel() {
@@ -25,6 +28,7 @@ export function PrunePanel() {
 	const comparing = useTrainingStore((s) => s.comparing);
 	const locked = useTrainingStore(settingsLocked);
 	const curves = useTrainingStore((s) => s.pruneCurves);
+	const runKind = useTrainingStore((s) => s.runKind);
 	const pruneSetup = useTrainingStore((s) => s.pruneSetup);
 	const trainingConfig = useTrainingStore((s) => s.trainingConfig);
 	const layers = useArchitectureStore((s) => s.layers);
@@ -87,8 +91,8 @@ export function PrunePanel() {
 		readout =
 			"You changed the network or dataset after the last run. Train to prune this one, or change it back to prune the old one.";
 	else if (locked) readout = "Wait for the training to end.";
-	else if (ready && pruned)
-		readout = `Kept ${pruned.kept.toLocaleString("en-US")} of ${pruned.total.toLocaleString("en-US")} connections. Real score ${pruned.score.toFixed(1)}%.`;
+	else if (ready && pruned && runKind)
+		readout = `Pruning the ${networkName(runKind)}. Kept ${pruned.kept.toLocaleString("en-US")} of ${pruned.total.toLocaleString("en-US")} connections. Real score ${pruned.score.toFixed(1)}%.`;
 	else if (ready && !pruneError) readout = "Scoring the network…";
 	else if (ready && pruneError !== GONE)
 		readout = "Move the slider to try again.";

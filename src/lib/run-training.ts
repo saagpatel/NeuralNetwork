@@ -87,6 +87,7 @@ async function train(setup: RunSetup, comparing: boolean): Promise<boolean> {
 		config.epochs,
 		networkKey(setup),
 		comparing ? kind : null,
+		kind,
 	);
 	const current = () => useTrainingStore.getState().runId === runId;
 	// A run that was reset or replaced can still send news. Drop it.

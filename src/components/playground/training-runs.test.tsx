@@ -6,6 +6,7 @@ import {
 	screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { compareRegularizers } from "@/lib/run-training";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { ScorePanel } from "./ScorePanel";
@@ -149,6 +150,35 @@ describe("results and the network they belong to", () => {
 		act(() => useArchitectureStore.getState().setLayers([...layers]));
 		expect(shown("real-score")).toContain("70.0%");
 		expect(shown("sealed-score")).toContain("71.0%");
+	});
+});
+
+describe("the scores after a comparison", () => {
+	it("say which of the three networks they belong to", async () => {
+		api.pruneScores.mockResolvedValue([
+			{ fraction: 0, score: 70, kept: 9, total: 9 },
+		]);
+		api.start.mockImplementation(async (...args) => {
+			await args[4]({
+				...{ epoch: 0, batch: 1, totalBatches: 9, weightSnapshots: [] },
+				...{ trainLoss: 1, trainAccuracy: 1, valLoss: 1, valAccuracy: 1 },
+				...{ drawnScore: 90, realScore: 70 },
+			});
+			await args[5]({ testLoss: 0, testAccuracy: 1 });
+		});
+		const scores = () =>
+			screen.getByRole("region", { name: "Scores" }).textContent;
+		expect(scores()).not.toContain("network");
+		await act(async () => compareRegularizers());
+		expect(api.start).toHaveBeenCalledTimes(3);
+		expect(store().trainingConfig.regularization).toBe("none");
+		expect(scores()).toContain("Scores of the L2 network");
+		expect(shown("sealed-score")).toBe("Sealed set, L2 network: not scored");
+		api.scoreSealed.mockResolvedValueOnce(71);
+		await press("Final score");
+		expect(shown("sealed-score")).toBe("Sealed set, L2 network: 71.0%");
+		await press("Reset");
+		expect(scores()).not.toContain("network");
 	});
 });
 

@@ -6,6 +6,7 @@ import { loadBestReal } from "@/lib/best-real";
 import { useResultsFit } from "@/lib/run-setup";
 import { useTrainingStore } from "@/stores/training-store";
 import { getTrainingWorker } from "@/workers/training.api";
+import { networkName } from "./PrunePanel";
 
 function percent(value: number | null): string {
 	return value === null ? "–" : `${value.toFixed(1)}%`;
@@ -20,6 +21,7 @@ export function ScorePanel() {
 	const real = useTrainingStore((s) => (fits ? s.realScore : null));
 	const best = useTrainingStore((s) => s.bestReal);
 	const sealed = useTrainingStore((s) => (fits ? s.sealedScore : null));
+	const kind = useTrainingStore((s) => (fits ? s.runKind : null));
 	const runId = useTrainingStore((s) => s.runId);
 	const [scoring, setScoring] = useState<number | null>(null); // the run being scored
 	const [failed, setFailed] = useState<number | null>(null); // the run it failed for
@@ -65,6 +67,7 @@ export function ScorePanel() {
 				</div>
 			</div>
 			<p className="text-[10px] text-slate-400">
+				{kind && drawn !== null && `Scores of the ${networkName(kind)}. `}
 				Drawn: 1,000 fresh digits from the same pen. Real: 1,000 scans of real
 				handwriting. It trains on neither.
 				{best !== null && (
@@ -94,9 +97,8 @@ export function ScorePanel() {
 					data-testid="sealed-score"
 					className="text-xs text-slate-300"
 				>
-					{sealed === null
-						? "Sealed set: not scored"
-						: `Sealed set: ${percent(sealed)}`}
+					Sealed set{kind && `, ${networkName(kind)}`}:{" "}
+					{sealed === null ? "not scored" : percent(sealed)}
 				</span>
 			</div>
 			{fits && failed === runId && (

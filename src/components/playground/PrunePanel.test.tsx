@@ -230,6 +230,21 @@ describe("the three-way comparison", () => {
 		expect(button("Train").disabled).toBe(true); // loading, not held
 	});
 
+	it("names the network it leaves behind", async () => {
+		const readout = () => screen.getByTestId("prune-readout").textContent;
+		await press(COMPARE);
+		for (const n of [0, 1, 2]) {
+			await endRun(n);
+			await score(n);
+		}
+		expect(store().trainingConfig.regularization).toBe("none");
+		expect(readout()).toContain("the L2 network");
+		await press("Train");
+		await endRun(3);
+		await score(3);
+		expect(readout()).toContain("the plain network");
+	});
+
 	it("stops at Reset, and at a run started while another is scored", async () => {
 		await press(COMPARE);
 		await press("Reset");
