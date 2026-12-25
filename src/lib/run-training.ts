@@ -3,7 +3,7 @@ import { validateArchitecture } from "@/lib/architecture-validator";
 import { keepBestReal } from "@/lib/best-real";
 import { networkKey, type RunSetup, setupKey, setupOf } from "@/lib/run-setup";
 import { useArchitectureStore } from "@/stores/architecture-store";
-import { useTrainingStore } from "@/stores/training-store";
+import { runPhase, useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
 import type { TrainingUpdate } from "@/types";
 import { getTrainingWorker, renewTrainingWorker } from "@/workers/training.api";
@@ -137,10 +137,15 @@ async function train(setup: RunSetup, comparing: boolean): Promise<boolean> {
 	}
 }
 
-/** Pause or resume. Status first: if the run ends meanwhile, "complete" has the last word. */
+/**
+ * Pause or resume. Status first: if the run ends meanwhile, "complete" has the
+ * last word. A comparison remembers the pause and holds its next run.
+ */
 export async function togglePause(): Promise<void> {
 	const store = useTrainingStore.getState();
-	const pausing = store.status === "training";
+	const pausing = runPhase(store) === "training";
+	if (store.comparing !== null) store.setHeld(pausing);
+	if (store.status === "complete") return; // between two runs: nothing to stop
 	store.setStatus(pausing ? "paused" : "training");
 	const { api } = getTrainingWorker();
 	await (pausing ? api.pause() : api.resume());
@@ -151,6 +156,17 @@ export async function resetTraining(): Promise<void> {
 	useTrainingStore.getState().reset();
 	await getTrainingWorker().api.reset();
 }
+
+/** Resolves once no pause is held. Reset and a new run end it too. */
+const released = () =>
+	new Promise<void>((done) => {
+		if (!useTrainingStore.getState().held) return done();
+		const stop = useTrainingStore.subscribe(({ held }) => {
+			if (held) return;
+			stop();
+			done();
+		});
+	});
 
 /** Goes up with each comparison, so an older one that is ending leaves the new one alone. */
 let comparison = 0;
@@ -166,6 +182,10 @@ export async function compareRegularizers(): Promise<void> {
 	for (const regularization of ["none", "l1", "l2"] as const) {
 		const config = { ...setup.config, regularization };
 		if (!(await train({ ...setup, config }, true))) break;
+		if (regularization === "l2") break; // the last one: nothing left to hold
+		const { runId } = useTrainingStore.getState();
+		await released();
+		if (useTrainingStore.getState().runId !== runId) break;
 	}
 	if (mine === comparison) useTrainingStore.getState().endComparison();
 }
