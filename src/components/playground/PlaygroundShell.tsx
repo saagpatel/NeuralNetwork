@@ -341,8 +341,8 @@ export function PlaygroundShell() {
 						<div className="flex-1 overflow-hidden">
 							{!fits && (
 								<p role="status" className="p-3 text-xs text-amber-300">
-									You changed the network after the last run. Train to get
-									results for this one, or change it back to see the old ones.
+									You changed the network or dataset after the last run. Train
+									to get new results, or change it back to see the old ones.
 								</p>
 							)}
 							{fits && rightPanelTab === "loss" && <LossCurveChart />}
