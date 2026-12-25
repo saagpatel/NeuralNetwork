@@ -10,10 +10,7 @@ import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
 import type { TrainingUpdate } from "@/types";
-import {
-	getTrainingWorker,
-	terminateTrainingWorker,
-} from "@/workers/training.api";
+import { getTrainingWorker } from "@/workers/training.api";
 
 interface FinalMetrics {
 	trainLoss: number;
@@ -27,6 +24,7 @@ export function TrainingControls() {
 	const currentEpoch = useTrainingStore((s) => s.currentEpoch);
 	const currentBatch = useTrainingStore((s) => s.currentBatch);
 	const totalBatches = useTrainingStore((s) => s.totalBatches);
+	const totalEpochs = useTrainingStore((s) => s.totalEpochs);
 	const trainingConfig = useTrainingStore((s) => s.trainingConfig);
 	const errorMessage = useTrainingStore((s) => s.errorMessage);
 	const datasetId = useTrainingStore((s) => s.datasetId);
@@ -48,7 +46,8 @@ export function TrainingControls() {
 
 	onUpdateRef.current = (update: TrainingUpdate) => {
 		const store = useTrainingStore.getState();
-		store.setStatus("training");
+		// A batch that ends after Pause was pressed must not undo it.
+		if (store.status === "loading") store.setStatus("training");
 		store.setProgress(update.epoch, update.batch, update.totalBatches);
 		if (update.weightSnapshots.length > 0) {
 			store.setWeights(update.weightSnapshots);
@@ -98,59 +97,47 @@ export function TrainingControls() {
 			const errors = validateArchitecture(layers, inputShape);
 			if (errors.some((e) => e.severity === "error")) return;
 
-			const { api } = getTrainingWorker();
-			useTrainingStore.getState().setStatus("loading");
-			// The old scores belong to the network this run replaces.
-			useTrainingStore.getState().setScores(null, null);
-			useTrainingStore.getState().setSealedScore(null);
-
 			const config = overfittingMode
 				? { ...trainingConfig, maxTrainSamples: 500, epochs: 50 }
 				: trainingConfig;
-			useTrainingStore.getState().setTotalEpochs(config.epochs);
+			// This takes down the old results: they belong to the network it replaces.
+			const runId = useTrainingStore.getState().beginRun(config.epochs);
+			const current = () => useTrainingStore.getState().runId === runId;
+			// A run that was reset or replaced can still send news. Drop it.
+			const whileCurrent = <T,>(handle: (value: T) => void) =>
+				Comlink.proxy(async (value: T) => {
+					if (current()) handle(value);
+				});
 
 			try {
-				await api.start(
+				await getTrainingWorker().api.start(
 					{ layers, inputShape },
 					config,
 					datasetId,
 					snapshotEveryNBatches,
-					Comlink.proxy(async (u: TrainingUpdate) => {
-						onUpdateRef.current(u);
-					}),
-					Comlink.proxy(async (m: FinalMetrics) => {
-						onCompleteRef.current(m);
-					}),
-					Comlink.proxy(async (msg: string) => {
-						onErrorRef.current(msg);
-					}),
-					Comlink.proxy(async (p: number) => {
-						onLoadProgressRef.current(p);
-					}),
+					whileCurrent((u: TrainingUpdate) => onUpdateRef.current(u)),
+					whileCurrent((m: FinalMetrics) => onCompleteRef.current(m)),
+					whileCurrent((msg: string) => onErrorRef.current(msg)),
+					whileCurrent((p: number) => onLoadProgressRef.current(p)),
 				);
 			} catch (err) {
 				const msg = err instanceof Error ? err.message : String(err);
-				useTrainingStore.getState().setError(msg);
+				if (current()) useTrainingStore.getState().setError(msg);
 			}
 		} else if (status === "training") {
-			const { api } = getTrainingWorker();
-			await api.pause();
+			// Status first: if the run ends meanwhile, "complete" has the last word.
 			useTrainingStore.getState().setStatus("paused");
+			await getTrainingWorker().api.pause();
 		} else if (status === "paused") {
-			const { api } = getTrainingWorker();
-			await api.resume();
 			useTrainingStore.getState().setStatus("training");
+			await getTrainingWorker().api.resume();
 		}
 	}
 
 	async function handleReset() {
-		if (status === "training" || status === "paused") {
-			const { api } = getTrainingWorker();
-			await api.stop();
-		}
-		terminateTrainingWorker();
-		getTrainingWorker(); // load the next worker now, so Train works offline
 		useTrainingStore.getState().reset();
+		// The loaded worker stays: offline, a new one might not load.
+		await getTrainingWorker().api.reset();
 	}
 
 	const validationErrors = validateArchitecture(layers, inputShape);
@@ -245,7 +232,8 @@ export function TrainingControls() {
 				<span className="text-xs text-slate-400 whitespace-nowrap">
 					Epoch{" "}
 					<span className="font-mono text-slate-200">
-						{currentEpoch + 1}/{trainingConfig.epochs}
+						{currentEpoch + 1}/
+						{status === "idle" ? trainingConfig.epochs : totalEpochs}
 					</span>
 				</span>
 				<div className="w-24 h-1.5 bg-slate-800 rounded overflow-hidden">

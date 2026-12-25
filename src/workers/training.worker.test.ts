@@ -1,0 +1,122 @@
+import * as tf from "@tensorflow/tfjs";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { DEFAULT_TRAINING_CONFIG } from "@/constants/defaults";
+import type { NetworkConfig, TrainingConfig, TrainingUpdate } from "@/types";
+
+type Worker = Record<
+	"pause" | "resume" | "reset" | "scoreSealed" | "start",
+	(...args: unknown[]) => Promise<unknown>
+>;
+const hold = vi.hoisted(() => ({ worker: null as unknown }));
+vi.mock("comlink", () => ({ expose: (api: unknown) => (hold.worker = api) }));
+vi.mock("@/lib/backend-selector", () => ({
+	initTFBackend: async () => "cpu",
+}));
+
+let worker: Worker;
+beforeAll(async () => {
+	await tf.setBackend("cpu");
+	await import("./training.worker");
+	worker = hold.worker as Worker;
+});
+
+const net = (units: number): NetworkConfig => ({
+	inputShape: [28, 28, 1],
+	layers: [
+		{ type: "flatten" },
+		{ type: "dropout", rate: 0.2 },
+		{ type: "dense", units, activation: "softmax" },
+	],
+});
+
+/** A run on 200 digits, 3 batches an epoch, reporting every batch. */
+function run(change: Partial<TrainingConfig> = {}, units = 10) {
+	const updates: TrainingUpdate[] = [];
+	const [onComplete, onError] = [vi.fn(), vi.fn()];
+	const config = {
+		...DEFAULT_TRAINING_CONFIG,
+		maxTrainSamples: 200,
+		epochs: 2,
+		...change,
+	};
+	const update = (u: TrainingUpdate) => updates.push(u);
+	const done = worker.start(
+		...[net(units), config, "drawn", 1, update],
+		...[onComplete, onError, () => undefined],
+	);
+	return { updates, onComplete, onError, done };
+}
+
+/** What a run ended with. Layer names count up, so they are left out. */
+function result(updates: TrainingUpdate[]) {
+	const last = updates.at(-1);
+	const weights = last?.weightSnapshots.map((s) => [s.weights, s.biases]);
+	return { weights, drawn: last?.drawnScore, real: last?.realScore };
+}
+
+describe("training worker", () => {
+	it("gives the same weights and scores for the same seed, with dropout", async () => {
+		const ends = [];
+		for (let i = 0; i < 2; i++) {
+			const { updates, onComplete, done } = run();
+			await done;
+			expect(onComplete).toHaveBeenCalledOnce();
+			ends.push(result(updates));
+		}
+		expect(ends[0].weights).toHaveLength(1);
+		expect(ends[0].real).toBeGreaterThan(10);
+		expect(ends[1]).toEqual(ends[0]);
+	});
+
+	it("reset ends the run, forgets its network, and the next run is untouched", async () => {
+		const alone = run();
+		await alone.done;
+		expect(await worker.scoreSealed()).toBeGreaterThan(10);
+
+		const old = run({ epochs: 200, seed: 7 });
+		await vi.waitFor(() => expect(old.updates.length).toBeGreaterThan(1), 9000);
+		await worker.reset();
+		expect(await worker.scoreSealed()).toBeNull();
+		const next = run(); // starts while the old one is still winding down
+		await Promise.all([old.done, next.done]);
+		expect(old.onComplete).not.toHaveBeenCalled();
+		expect(old.onError).not.toHaveBeenCalled();
+		expect(result(next.updates)).toEqual(result(alone.updates));
+	}, 30_000);
+
+	it("pause holds within an epoch, and reset ends a paused run", async () => {
+		const paused = run({ epochs: 200 });
+		await vi.waitFor(
+			() => expect(paused.updates.length).toBeGreaterThan(1),
+			9000,
+		);
+		await worker.pause();
+		await new Promise((r) => setTimeout(r, 300)); // the batch under way may end
+		const count = paused.updates.length;
+		await new Promise((r) => setTimeout(r, 500));
+		expect(paused.updates.length).toBe(count);
+		await worker.resume();
+		await vi.waitFor(
+			() => expect(paused.updates.length).toBeGreaterThan(count),
+			9000,
+		);
+		await worker.pause();
+		await worker.reset();
+		await paused.done;
+		expect(paused.onComplete).not.toHaveBeenCalled();
+	}, 30_000);
+
+	it("frees its tensors after a run, a score and a failed run", async () => {
+		await run().done;
+		const before = tf.memory().numTensors;
+		await run().done;
+		await worker.scoreSealed();
+		expect(tf.memory().numTensors).toBe(before);
+		for (let i = 0; i < 2; i++) {
+			const { onError, done } = run({}, 11); // 11 outputs for 10 digits
+			await done;
+			expect(onError).toHaveBeenCalledOnce();
+		}
+		expect(tf.memory().numTensors).toBe(before);
+	});
+});

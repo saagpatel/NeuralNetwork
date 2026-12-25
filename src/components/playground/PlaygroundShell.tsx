@@ -77,9 +77,14 @@ export function PlaygroundShell() {
 		else toggleMetricsPanel();
 	}
 
-	// Load the training worker now, so Train still works if the network drops.
+	// Load the training worker and the result tabs now, so that training and
+	// reading the results still work if the network drops.
 	useEffect(() => {
 		getTrainingWorker();
+		void Promise.allSettled([
+			import("./ConfusionMatrix"),
+			import("./ActivationViewer"),
+		]);
 		return () => {
 			terminateTrainingWorker();
 		};

@@ -17,7 +17,9 @@ export function ScorePanel() {
 	const real = useTrainingStore((s) => s.realScore);
 	const best = useTrainingStore((s) => s.bestReal);
 	const sealed = useTrainingStore((s) => s.sealedScore);
-	const [busy, setBusy] = useState(false);
+	const runId = useTrainingStore((s) => s.runId);
+	const runDataset = useTrainingStore((s) => s.runDataset);
+	const [scoring, setScoring] = useState<number | null>(null); // the run being scored
 
 	useEffect(() => {
 		const saved = loadBestReal();
@@ -27,12 +29,14 @@ export function ScorePanel() {
 	if (datasetId !== "drawn") return null;
 
 	async function finalScore() {
-		setBusy(true);
+		setScoring(runId);
 		try {
 			const score = await getTrainingWorker().api.scoreSealed();
-			useTrainingStore.getState().setSealedScore(score);
+			const store = useTrainingStore.getState();
+			// The answer belongs to the run it was asked for, not to a newer one.
+			if (store.runId === runId) store.setSealedScore(score);
 		} finally {
-			setBusy(false);
+			setScoring((run) => (run === runId ? null : run));
 		}
 	}
 
@@ -52,8 +56,8 @@ export function ScorePanel() {
 				</div>
 			</div>
 			<p className="text-[10px] text-slate-400">
-				Drawn: fresh digits from the same pen. Real: 1,000 scans of other people
-				that it never trains on.
+				Drawn: 1,000 fresh digits from the same pen. Real: 1,000 scans of real
+				handwriting. It trains on neither.
 				{best !== null && (
 					<>
 						{" "}
@@ -66,7 +70,12 @@ export function ScorePanel() {
 				<Button
 					variant="secondary"
 					size="sm"
-					disabled={status !== "complete" || busy || sealed !== null}
+					disabled={
+						status !== "complete" ||
+						runDataset !== "drawn" ||
+						scoring === runId ||
+						sealed !== null
+					}
 					onClick={finalScore}
 				>
 					Final score
