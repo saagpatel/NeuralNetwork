@@ -1,7 +1,6 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TUTORIALS } from "@/constants/tutorials";
 import { encodeState, setHashParam } from "@/lib/url-state";
 import { useArchitectureStore } from "@/stores/architecture-store";
@@ -12,6 +11,9 @@ import {
 	getTrainingWorker,
 	terminateTrainingWorker,
 } from "@/workers/training.api";
+// Plain imports: a tab loaded on demand would crash the page when offline.
+import { ActivationViewer } from "./ActivationViewer";
+import { ConfusionMatrix } from "./ConfusionMatrix";
 import { DatasetSelector } from "./DatasetSelector";
 import { DrawnSettings } from "./DrawnSettings";
 import { HyperparamPanel } from "./HyperparamPanel";
@@ -21,27 +23,16 @@ import { NetworkCanvas } from "./NetworkCanvas";
 import { PrunePanel } from "./PrunePanel";
 import { ScorePanel } from "./ScorePanel";
 import { SharedConfigHydrator } from "./SharedConfigHydrator";
+import { SidePanel, usePhone } from "./SidePanel";
 import { TrainingControls } from "./TrainingControls";
 import { TutorialOverlay } from "./TutorialOverlay";
-
-const ConfusionMatrix = dynamic(
-	() =>
-		import("./ConfusionMatrix").then((m) => ({ default: m.ConfusionMatrix })),
-	{ ssr: false },
-);
-
-const ActivationViewer = dynamic(
-	() =>
-		import("./ActivationViewer").then((m) => ({ default: m.ActivationViewer })),
-	{ ssr: false },
-);
 
 export function PlaygroundShell() {
 	const darkMode = useUIStore((s) => s.darkMode);
 	const toggleDarkMode = useUIStore((s) => s.toggleDarkMode);
-	const architectPanelOpen = useUIStore((s) => s.architectPanelOpen);
+	const architectColumn = useUIStore((s) => s.architectPanelOpen);
 	const toggleArchitectPanel = useUIStore((s) => s.toggleArchitectPanel);
-	const metricsPanelOpen = useUIStore((s) => s.metricsPanelOpen);
+	const metricsColumn = useUIStore((s) => s.metricsPanelOpen);
 	const toggleMetricsPanel = useUIStore((s) => s.toggleMetricsPanel);
 	const rightPanelTab = useUIStore((s) => s.rightPanelTab);
 	const setRightPanelTab = useUIStore((s) => s.setRightPanelTab);
@@ -63,11 +54,20 @@ export function PlaygroundShell() {
 		{ id: "prune", label: "Prune" },
 	];
 
-	// On a phone, start with both side panels closed so the network shows.
-	useEffect(() => {
-		if (window.innerWidth >= 1024) return;
-		useUIStore.setState({ architectPanelOpen: false, metricsPanelOpen: false });
-	}, []);
+	// A wide screen shows both panels as columns. A phone starts with neither,
+	// so the network shows, and opens one at a time as a drawer.
+	const phone = usePhone();
+	const [drawer, setDrawer] = useState<"architect" | "metrics" | null>(null);
+	const architectPanelOpen = phone ? drawer === "architect" : architectColumn;
+	const metricsPanelOpen = phone ? drawer === "metrics" : metricsColumn;
+	const architectOpener = useRef<HTMLButtonElement>(null);
+	const metricsOpener = useRef<HTMLButtonElement>(null);
+
+	function togglePanel(panel: "architect" | "metrics") {
+		if (phone) setDrawer(drawer === panel ? null : panel);
+		else if (panel === "architect") toggleArchitectPanel();
+		else toggleMetricsPanel();
+	}
 
 	// Load the training worker now, so Train still works if the network drops.
 	useEffect(() => {
@@ -128,11 +128,12 @@ export function PlaygroundShell() {
 		<div className="flex flex-col h-screen bg-slate-950 text-slate-100 overflow-hidden">
 			<SharedConfigHydrator />
 			{/* Header */}
-			<header className="relative z-40 flex items-center justify-between px-4 h-12 border-b border-slate-800 bg-slate-950 flex-shrink-0">
+			<header className="flex items-center justify-between px-4 h-12 border-b border-slate-800 flex-shrink-0">
 				<div className="flex items-center gap-3">
 					<button
 						type="button"
-						onClick={toggleArchitectPanel}
+						ref={architectOpener}
+						onClick={() => togglePanel("architect")}
 						aria-expanded={architectPanelOpen}
 						aria-label={
 							architectPanelOpen
@@ -246,7 +247,8 @@ export function PlaygroundShell() {
 					{/* Metrics panel toggle */}
 					<button
 						type="button"
-						onClick={toggleMetricsPanel}
+						ref={metricsOpener}
+						onClick={() => togglePanel("metrics")}
 						aria-expanded={metricsPanelOpen}
 						aria-label={
 							metricsPanelOpen ? "Hide metrics panel" : "Show metrics panel"
@@ -307,33 +309,14 @@ export function PlaygroundShell() {
 				</div>
 			</header>
 
-			{/* Main area */}
-			<div className="flex flex-1 overflow-hidden">
-				{/* Mobile backdrop */}
-				{architectPanelOpen && (
-					<div
-						className="fixed inset-0 bg-black/50 z-20 lg:hidden"
-						onClick={toggleArchitectPanel}
-					/>
-				)}
-
-				{metricsPanelOpen && (
-					<div
-						className="fixed inset-0 bg-black/50 z-20 lg:hidden"
-						onClick={toggleMetricsPanel}
-					/>
-				)}
-
-				{/* Left panel */}
-				<aside
-					aria-label="Dataset and network"
-					inert={!architectPanelOpen}
-					className={[
-						"flex flex-col border-r border-slate-800 overflow-y-auto flex-shrink-0",
-						"transition-all duration-200 ease-in-out",
-						"max-lg:fixed max-lg:left-0 max-lg:top-12 max-lg:h-[calc(100%-3rem)] max-lg:z-30 max-lg:bg-slate-950 lg:relative lg:z-auto",
-						architectPanelOpen ? "w-72" : "w-0 overflow-hidden",
-					].join(" ")}
+			{/* Main area. On a phone the panels open as drawers inside it. */}
+			<div className="relative flex flex-1 overflow-hidden">
+				<SidePanel
+					side="left"
+					label="Dataset and network"
+					open={architectPanelOpen}
+					onClose={() => togglePanel("architect")}
+					opener={architectOpener}
 				>
 					<div className="flex flex-col gap-0 min-w-[288px]">
 						<DatasetSelector />
@@ -348,23 +331,22 @@ export function PlaygroundShell() {
 						<div className="border-t border-slate-800" />
 						<HyperparamPanel />
 					</div>
-				</aside>
+				</SidePanel>
 
 				{/* Center canvas */}
-				<main className="flex-1 overflow-hidden bg-slate-950">
+				<main
+					inert={phone && drawer !== null}
+					className="flex-1 overflow-hidden bg-slate-950"
+				>
 					<NetworkCanvas />
 				</main>
 
-				{/* Right panel */}
-				<aside
-					aria-label="Scores and results"
-					inert={!metricsPanelOpen}
-					className={[
-						"flex flex-col border-l border-slate-800 overflow-y-auto flex-shrink-0",
-						"transition-all duration-200 ease-in-out",
-						"max-lg:fixed max-lg:right-0 max-lg:top-12 max-lg:h-[calc(100%-3rem)] max-lg:z-30 max-lg:bg-slate-950",
-						metricsPanelOpen ? "w-80" : "w-0 overflow-hidden",
-					].join(" ")}
+				<SidePanel
+					side="right"
+					label="Scores and results"
+					open={metricsPanelOpen}
+					onClose={() => togglePanel("metrics")}
+					opener={metricsOpener}
 				>
 					<div className="min-w-[320px] flex flex-col h-full">
 						<ScorePanel />
@@ -409,7 +391,7 @@ export function PlaygroundShell() {
 							{rightPanelTab === "prune" && <PrunePanel />}
 						</div>
 					</div>
-				</aside>
+				</SidePanel>
 			</div>
 
 			{/* Bottom training controls bar */}

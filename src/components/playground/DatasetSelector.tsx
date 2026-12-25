@@ -14,7 +14,7 @@ export function DatasetSelector() {
 	const setDataset = useTrainingStore((s) => s.setDataset);
 	const setInputShape = useArchitectureStore((s) => s.setInputShape);
 
-	const isTraining = status === "training" || status === "loading";
+	const isTraining = ["loading", "training", "paused"].includes(status);
 
 	function handleSelect(id: DatasetId) {
 		if (isTraining) return;

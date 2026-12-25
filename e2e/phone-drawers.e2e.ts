@@ -1,0 +1,54 @@
+import { expect, test } from "@playwright/test";
+
+test("on a 320 pixel phone each panel opens, fills no more than the screen and closes", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 320, height: 640 });
+	await page.goto("/");
+	const canvas = page.locator("main canvas").first();
+	// The panels start closed, so the network is what you see and can touch.
+	const atMiddle = () =>
+		page.evaluate(() =>
+			Boolean(document.elementFromPoint(160, 250)?.closest("main")),
+		);
+	await expect(canvas).toBeVisible();
+	await expect.poll(atMiddle).toBe(true);
+	await expect(page.locator("body")).toBeFocused();
+
+	for (const [show, name] of [
+		["Show metrics panel", "Scores and results"],
+		["Show architect panel", "Dataset and network"],
+	]) {
+		const opener = page.getByTitle(show);
+		const panel = page.getByRole("complementary", { name });
+		const close = panel.getByRole("button", {
+			name: `Close ${name.toLowerCase()}`,
+		});
+		await opener.click();
+		await expect(close).toBeFocused();
+		await expect.poll(atMiddle).toBe(false);
+		// Settled inside the screen, with the button where a finger can reach it.
+		await expect(close).toBeInViewport({ ratio: 1 });
+		await close.click();
+		await expect(opener).toBeFocused();
+		await expect.poll(atMiddle).toBe(true);
+	}
+
+	// The header stays in reach, and opening one drawer closes the other.
+	await page.getByTitle("Show metrics panel").click();
+	await page.getByTitle("Show architect panel").click();
+	await expect(
+		page.getByRole("button", { name: "Close dataset and network" }),
+	).toBeFocused();
+	await expect(page.locator("aside:not([inert])")).toHaveCount(1);
+});
+
+test("on a laptop both panels start open and have no close button", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto("/");
+	for (const name of ["Scores and results", "Dataset and network"])
+		await expect(page.getByRole("complementary", { name })).toBeInViewport();
+	await expect(page.getByRole("button", { name: /^Close / })).toHaveCount(0);
+});

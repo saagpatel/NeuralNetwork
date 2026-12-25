@@ -5,6 +5,34 @@ import type {
 	OptimizerType,
 	TrainingConfig,
 } from "@/types";
+import { mixSeed } from "./drawn-digits";
+
+/**
+ * Dropout with masks that repeat from run to run. Given a seed, the TF.js layer
+ * blocks the same inputs in every batch, so this one takes a new seed per batch.
+ */
+class SeededDropout extends tf.layers.Layer {
+	static className = "Dropout";
+	private batch = 0;
+
+	constructor(
+		private readonly rate: number,
+		private readonly seed: number,
+		shapeArgs: { inputShape?: number[] },
+	) {
+		super(shapeArgs);
+	}
+
+	override call(
+		inputs: tf.Tensor | tf.Tensor[],
+		kwargs: { training?: boolean },
+	) {
+		const x = Array.isArray(inputs) ? inputs[0] : inputs;
+		if (!kwargs.training) return x;
+		const seed = mixSeed(this.seed, this.batch++);
+		return tf.dropout(x, this.rate, undefined, seed);
+	}
+}
 
 type Penalty = ReturnType<typeof tf.regularizers.l1>;
 
@@ -60,11 +88,9 @@ function buildLayer(
 			return tf.layers.flatten({ ...shapeArgs });
 
 		case "dropout":
-			return tf.layers.dropout({
-				// No seed: TF.js would then block the same inputs in every batch.
-				rate: config.rate,
-				...shapeArgs,
-			});
+			return seed === undefined
+				? tf.layers.dropout({ rate: config.rate, ...shapeArgs })
+				: new SeededDropout(config.rate, seed, shapeArgs);
 	}
 }
 
@@ -156,8 +182,11 @@ export function compileModel(
 
 	networkConfig.layers.forEach((layerConfig, i) => {
 		const inputShape = i === 0 ? networkConfig.inputShape : undefined;
+		// TF.js reads a seed of 0 as "no seed", so 0 becomes 1.
 		const seed =
-			trainingConfig.seed === undefined ? undefined : trainingConfig.seed + i;
+			trainingConfig.seed === undefined
+				? undefined
+				: trainingConfig.seed + i || 1;
 		model.add(buildLayer(layerConfig, inputShape, seed, penalty));
 	});
 

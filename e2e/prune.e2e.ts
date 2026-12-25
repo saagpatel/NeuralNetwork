@@ -13,7 +13,7 @@ test("pruning at 0 changes nothing, and one chart compares plain, L1 and L2", as
 		/[\d.]+(?=%)/,
 	)![0];
 
-	await page.getByRole("button", { name: "Prune", exact: true }).click();
+	await page.getByRole("tab", { name: "Prune" }).click();
 	const readout = page.getByTestId("prune-readout");
 	// At 0 the pruned copy scores exactly what the trained network scored.
 	await page.getByRole("slider", { name: "Connections removed" }).fill("0");

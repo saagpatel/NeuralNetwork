@@ -3,58 +3,31 @@
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { validateArchitecture } from "@/lib/architecture-validator";
-import { startTraining } from "@/lib/run-training";
+import { resetTraining, startTraining, togglePause } from "@/lib/run-training";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
-import {
-	getTrainingWorker,
-	terminateTrainingWorker,
-} from "@/workers/training.api";
 
 export function TrainingControls() {
 	const status = useTrainingStore((s) => s.status);
 	const currentEpoch = useTrainingStore((s) => s.currentEpoch);
 	const currentBatch = useTrainingStore((s) => s.currentBatch);
 	const totalBatches = useTrainingStore((s) => s.totalBatches);
+	const totalEpochs = useTrainingStore((s) => s.totalEpochs);
 	const trainingConfig = useTrainingStore((s) => s.trainingConfig);
 	const errorMessage = useTrainingStore((s) => s.errorMessage);
-	const datasetId = useTrainingStore((s) => s.datasetId);
 
-	const snapshotEveryNBatches = useUIStore((s) => s.snapshotEveryNBatches);
 	const overfittingMode = useUIStore((s) => s.overfittingMode);
 	const toggleOverfittingMode = useUIStore((s) => s.toggleOverfittingMode);
 
 	const layers = useArchitectureStore((s) => s.layers);
 	const inputShape = useArchitectureStore((s) => s.inputShape);
 
-	async function handlePlayPause() {
-		if (status === "idle" || status === "complete" || status === "error") {
-			await startTraining();
-		} else if (status === "training") {
-			const { api } = getTrainingWorker();
-			await api.pause();
-			useTrainingStore.getState().setStatus("paused");
-		} else if (status === "paused") {
-			const { api } = getTrainingWorker();
-			await api.resume();
-			useTrainingStore.getState().setStatus("training");
-		}
-	}
-
-	async function handleReset() {
-		if (status === "training" || status === "paused") {
-			const { api } = getTrainingWorker();
-			await api.stop();
-		}
-		terminateTrainingWorker();
-		getTrainingWorker(); // load the next worker now, so Train works offline
-		useTrainingStore.getState().reset();
-	}
+	const isActive = status === "training" || status === "paused";
+	const handlePlayPause = isActive ? togglePause : startTraining;
 
 	const validationErrors = validateArchitecture(layers, inputShape);
 	const hasErrors = validationErrors.some((e) => e.severity === "error");
-	const isActive = status === "training" || status === "paused";
 
 	const batchProgress = totalBatches > 0 ? currentBatch / totalBatches : 0;
 
@@ -131,7 +104,7 @@ export function TrainingControls() {
 				variant="secondary"
 				size="md"
 				disabled={status === "idle"}
-				onClick={handleReset}
+				onClick={resetTraining}
 				title="Reset training"
 			>
 				Reset
@@ -144,7 +117,8 @@ export function TrainingControls() {
 				<span className="text-xs text-slate-400 whitespace-nowrap">
 					Epoch{" "}
 					<span className="font-mono text-slate-200">
-						{currentEpoch + 1}/{trainingConfig.epochs}
+						{currentEpoch + 1}/
+						{status === "idle" ? trainingConfig.epochs : totalEpochs}
 					</span>
 				</span>
 				<div className="w-24 h-1.5 bg-slate-800 rounded overflow-hidden">

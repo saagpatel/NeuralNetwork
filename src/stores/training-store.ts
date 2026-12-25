@@ -24,6 +24,8 @@ type TrainingStatus =
 
 interface TrainingStore {
 	status: TrainingStatus;
+	runId: number; // goes up with each start and reset, so late news of an old run is dropped
+	runDataset: DatasetId | null; // what the current or finished run trained on
 	currentEpoch: number;
 	currentBatch: number;
 	totalBatches: number;
@@ -50,7 +52,6 @@ interface TrainingStore {
 	setWeights(snapshots: WeightSnapshot[]): void;
 	setConfusionMatrix(matrix: number[][]): void;
 	setTestMetrics(metrics: { loss: number; accuracy: number }): void;
-	setTotalEpochs(epochs: number): void;
 	setDataset(id: DatasetId): void;
 	setDatasetId(datasetId: DatasetId): void;
 	setTrainingConfig(trainingConfig: TrainingConfig): void;
@@ -63,35 +64,43 @@ interface TrainingStore {
 	setPruneFraction(fraction: number): void;
 	setPruned(reading: PruneReading | null): void;
 	setPruneCurve(kind: RegularizationType, curve: PruneCurve): void;
+	beginRun(epochs: number): number;
 	reset(): void;
 }
 
-const INITIAL_STATE = {
-	status: "idle" as TrainingStatus,
+/** What a run fills in. Both a new run and Reset clear it. */
+const NO_RESULTS = {
 	currentEpoch: 0,
 	currentBatch: 0,
 	totalBatches: 0,
 	metricsHistory: [] as MetricsHistoryPoint[],
 	testMetrics: null as { loss: number; accuracy: number } | null,
-	totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
 	latestWeights: [] as WeightSnapshot[],
 	latestConfusionMatrix: null as number[][] | null,
 	errorMessage: null,
-	datasetId: DEFAULT_DATASET_ID as DatasetId,
-	trainingConfig: DEFAULT_TRAINING_CONFIG,
 	datasetLoadProgress: 0,
 	drawnScore: null as number | null,
 	realScore: null as number | null,
-	bestReal: null as number | null,
 	sealedScore: null as number | null,
 	pruneFraction: 0,
 	pruned: null as PruneReading | null,
+};
+
+const INITIAL_STATE = {
+	...NO_RESULTS,
+	status: "idle" as TrainingStatus,
+	runId: 0,
+	runDataset: null as DatasetId | null,
+	totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
+	datasetId: DEFAULT_DATASET_ID as DatasetId,
+	trainingConfig: DEFAULT_TRAINING_CONFIG,
+	bestReal: null as number | null,
 	pruneCurves: {} as Partial<Record<RegularizationType, PruneCurve>>,
 };
 
 export const useTrainingStore = create<TrainingStore>()(
 	devtools(
-		(set) => ({
+		(set, get) => ({
 			...INITIAL_STATE,
 
 			setStatus(status) {
@@ -124,10 +133,6 @@ export const useTrainingStore = create<TrainingStore>()(
 
 			setTestMetrics(testMetrics) {
 				set({ testMetrics }, false, "setTestMetrics");
-			},
-
-			setTotalEpochs(totalEpochs) {
-				set({ totalEpochs }, false, "setTotalEpochs");
 			},
 
 			setDataset(id) {
@@ -188,25 +193,32 @@ export const useTrainingStore = create<TrainingStore>()(
 				);
 			},
 
-			reset() {
+			/** Start a run on the chosen dataset and return its id. */
+			beginRun(totalEpochs) {
+				const { runId, datasetId } = get();
 				set(
 					{
-						status: "idle",
-						currentEpoch: 0,
-						currentBatch: 0,
-						totalBatches: 0,
-						metricsHistory: [],
-						testMetrics: null,
-						totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
-						latestWeights: [],
-						latestConfusionMatrix: null,
-						errorMessage: null,
-						drawnScore: null,
-						realScore: null,
-						sealedScore: null,
-						pruneFraction: 0,
-						pruned: null,
+						...NO_RESULTS,
+						status: "loading",
+						runId: runId + 1,
+						runDataset: datasetId,
+						totalEpochs,
 					},
+					false,
+					"beginRun",
+				);
+				return runId + 1;
+			},
+
+			reset() {
+				set(
+					(state) => ({
+						...NO_RESULTS,
+						status: "idle",
+						runId: state.runId + 1,
+						runDataset: null,
+						totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
+					}),
 					false,
 					"reset",
 				);
