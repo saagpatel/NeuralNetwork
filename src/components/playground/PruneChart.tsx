@@ -1,21 +1,16 @@
-import type { PruneCurve, RegularizationType } from "@/types";
+import type { PruneReading, RegularizationType } from "@/types";
 
-const KINDS: {
-	kind: RegularizationType;
-	label: string;
-	stroke: string;
-	dash?: string;
-}[] = [
-	{ kind: "none", label: "Plain", stroke: "#3b82f6" },
-	{ kind: "l1", label: "L1", stroke: "#f59e0b", dash: "5 3" },
-	{ kind: "l2", label: "L2", stroke: "#22c55e", dash: "1.5 3" },
+const KINDS = [
+	{ kind: "none" as const, label: "Plain", stroke: "#3b82f6" },
+	{ kind: "l1" as const, label: "L1", stroke: "#f59e0b", dash: "5 3" },
+	{ kind: "l2" as const, label: "L2", stroke: "#22c55e", dash: "1.5 3" },
 ];
 const W = 300;
 const H = 170;
-const PAD = { left: 30, right: 10, top: 10, bottom: 28 };
+const PAD = { left: 30, right: 14, top: 10, bottom: 28 };
 const TICKS = [0, 0.5, 0.9, 0.99, 0.995];
 
-// Spread the right end out: 0%, 90%, 99% and 99.5% sit evenly on the axis.
+// Spread the right end out: 90% sits halfway from 0% to 99%, and 99.5% just after.
 const spread = (fraction: number) => -Math.log10(1 - fraction);
 const MAX = spread(0.995);
 const x = (fraction: number) =>
@@ -25,15 +20,19 @@ const y = (score: number) =>
 const pct = (fraction: number) => `${+(fraction * 100).toFixed(1)}%`;
 
 export function PruneChart({
-	curves,
+	curves: known,
+	hidden,
 	fraction,
 }: {
-	curves: Partial<Record<RegularizationType, PruneCurve>>;
+	curves: Partial<Record<RegularizationType, PruneReading[]>>;
+	/** True when the curves were made with other settings than those on screen. */
+	hidden: boolean;
 	fraction: number;
 }) {
+	const curves = hidden ? {} : known;
 	const shown = KINDS.filter((k) => curves[k.kind]);
 	return (
-		<figure className="m-0">
+		<figure className="relative m-0">
 			<svg
 				viewBox={`0 0 ${W} ${H}`}
 				role="img"
@@ -94,7 +93,7 @@ export function PruneChart({
 						stroke={k.stroke}
 						strokeWidth="1.5"
 						strokeDasharray={k.dash}
-						points={curves[k.kind]!.points.map(
+						points={curves[k.kind]!.map(
 							(p) => `${x(p.fraction)},${y(p.score)}`,
 						).join(" ")}
 					/>
@@ -107,16 +106,21 @@ export function PruneChart({
 						style={{ color: curves[k.kind] ? k.stroke : undefined }}
 					>
 						{k.label}
-						{curves[k.kind] ? "" : " (not run)"}
+						{curves[k.kind] ? "" : known[k.kind] ? " (hidden)" : " (not run)"}
 					</span>
 				))}
 			</figcaption>
+			<p className="mt-1 text-[10px] text-slate-400">
+				{hidden && Object.keys(known).length > 0
+					? "You changed the settings after these runs. Change them back to see their lines."
+					: "Train again with another regularization to add its line."}
+			</p>
 			<p className="sr-only">
 				Real score by share of connections removed.{" "}
 				{shown
 					.map(
 						(k) =>
-							`${k.label}: ${curves[k.kind]!.points.map((p) => `${pct(p.fraction)} ${p.score}%`).join(", ")}.`,
+							`${k.label}: ${curves[k.kind]!.map((p) => `${pct(p.fraction)} ${p.score}%`).join(", ")}.`,
 					)
 					.join(" ")}
 			</p>

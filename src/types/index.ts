@@ -149,11 +149,6 @@ export interface PruneReading {
 	total: number; // all kernel weights
 }
 
-export interface PruneCurve {
-	rate: number; // penalty rate of the run
-	points: PruneReading[];
-}
-
 // === Visualization ===
 
 export interface NetworkLayoutNode {

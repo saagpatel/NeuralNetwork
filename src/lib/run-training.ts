@@ -66,7 +66,7 @@ const currentSetup = () =>
 		...useUIStore.getState(),
 	});
 
-const messageOf = (err: unknown) =>
+export const messageOf = (err: unknown) =>
 	err instanceof Error ? err.message : String(err);
 
 /** Train with the current settings. */
@@ -124,8 +124,7 @@ async function train(setup: RunSetup): Promise<boolean> {
 		const points = await Promise.race([scores, failure]);
 		if (!finished()) return false;
 		if (points) {
-			const curve = { rate: config.regularizationRate, points };
-			store.setPruneCurve(config.regularization, curve, setupKey(setup));
+			store.setPruneCurve(config.regularization, points, setupKey(setup));
 			store.setPruned(points[0]); // nothing cut yet: the slider starts at 0
 		}
 		return true;

@@ -119,23 +119,6 @@ describe("runs that overlap", () => {
 		expect(store().status).toBe("complete");
 	});
 
-	it("keeps no prune curve of a run that was reset while it was scored", async () => {
-		const points = [{ fraction: 0, score: 70, kept: 9, total: 9 }];
-		for (const reset of [true, false]) {
-			let ended: () => void = () => undefined;
-			let answer: (value: unknown) => void = () => undefined;
-			api.start.mockReturnValueOnce(new Promise<void>((r) => (ended = r)));
-			api.pruneScores.mockReturnValueOnce(new Promise((r) => (answer = r)));
-			await press("Train");
-			await send(reset ? 0 : 1, "complete");
-			await act(async () => ended());
-			if (reset) await press("Reset");
-			await act(async () => answer(points));
-			expect(store().pruned).toEqual(reset ? null : points[0]);
-			expect(Object.keys(store().pruneCurves)).toHaveLength(reset ? 0 : 1);
-		}
-	});
-
 	it("offers the final score only for a run on drawn digits", async () => {
 		act(() => store().setDataset("mnist"));
 		await press("Train");

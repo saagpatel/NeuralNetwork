@@ -2,12 +2,18 @@ import * as tf from "@tensorflow/tfjs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { DEFAULT_TRAINING_CONFIG } from "@/constants/defaults";
 import { buildDrawnDataset } from "@/lib/drawn-dataset";
-import type { NetworkConfig, TrainingConfig, TrainingUpdate } from "@/types";
+import type {
+	NetworkConfig,
+	PruneReading,
+	TrainingConfig,
+	TrainingUpdate,
+} from "@/types";
 
 type Worker = Record<
 	| "getActivationsBatch"
 	| "getTestSamples"
 	| "scoreSealed"
+	| "pruneScores"
 	| "start"
 	| "pause"
 	| "resume"
@@ -19,6 +25,14 @@ vi.mock("comlink", () => ({ expose: (api: unknown) => (hold.worker = api) }));
 vi.mock("@/lib/backend-selector", () => ({
 	initTFBackend: async () => "cpu",
 	onGraphicsLost: () => undefined,
+}));
+// A hosted set needs files. Drawn digits stand in for them here.
+vi.mock("@/lib/dataset-loader", () => ({
+	loadDataset: async (
+		_id: string,
+		_progress: unknown,
+		config: TrainingConfig,
+	) => buildDrawnDataset(config),
 }));
 
 let worker: Worker;
@@ -38,7 +52,11 @@ const net = (units: number): NetworkConfig => ({
 });
 
 /** A run on 200 digits, 3 batches an epoch, reporting every batch. */
-function run(change: Partial<TrainingConfig> = {}, units = 10) {
+function run(
+	change: Partial<TrainingConfig> = {},
+	units = 10,
+	dataset = "drawn",
+) {
 	const updates: TrainingUpdate[] = [];
 	const [onComplete, onError] = [vi.fn(), vi.fn()];
 	const config = {
@@ -49,7 +67,7 @@ function run(change: Partial<TrainingConfig> = {}, units = 10) {
 	};
 	const update = (u: TrainingUpdate) => updates.push(u);
 	const done = worker.start(
-		...[net(units), config, "drawn", 1, update],
+		...[net(units), config, dataset, 1, update],
 		...[onComplete, onError, () => undefined],
 	);
 	return { updates, onComplete, onError, done };
@@ -83,6 +101,31 @@ describe("training worker", { timeout: 30_000 }, () => {
 		// Untrained, this network gets about one digit in ten.
 		await run({ maxTrainSamples: 1000, epochs: 3, learningRate: 0.01 }).done;
 		expect(await worker.scoreSealed()).toBeGreaterThan(40);
+	});
+
+	it("prunes a copy: a high cut changes the score, and 0 is always the network itself", async () => {
+		const learned = { maxTrainSamples: 1000, epochs: 3, learningRate: 0.01 };
+		const { updates, done } = run(learned);
+		await done;
+		const read = async (...fractions: number[]) =>
+			(await worker.pruneScores(fractions)) as PruneReading[];
+		const tensors = tf.memory().numTensors;
+		const [uncut] = await read(0);
+		const score = updates.at(-1)?.realScore;
+		expect(uncut).toEqual({ fraction: 0, score, kept: 7840, total: 7840 });
+		const [cut, again] = await read(0.99, 0);
+		expect(cut).toMatchObject({ fraction: 0.99, kept: 79 });
+		expect(cut.score).toBeLessThan(uncut.score - 5);
+		expect(again).toEqual(uncut);
+		expect(tf.memory().numTensors).toBe(tensors);
+	});
+
+	it("gives no real score for a network trained on other digits", async () => {
+		const { updates, done } = run({}, 10, "mnist");
+		await done;
+		expect(updates.at(-1)?.realScore).toBeNull();
+		expect(await worker.pruneScores([0])).toBeNull();
+		expect(await worker.scoreSealed()).toBeNull();
 	});
 
 	it("draws its digits with the seed and pen of the run", async () => {

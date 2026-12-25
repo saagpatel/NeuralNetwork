@@ -7,7 +7,6 @@ import {
 import type {
 	DatasetId,
 	MetricsHistoryPoint,
-	PruneCurve,
 	PruneReading,
 	RegularizationType,
 	TrainingConfig,
@@ -45,7 +44,7 @@ interface TrainingStore {
 	pruneFraction: number; // 0 to 0.995 of the kernel weights cut
 	pruned: PruneReading | null; // what the network does at that pruning
 	pruneError: string | null; // why a finished run could not be scored for pruning
-	pruneCurves: Partial<Record<RegularizationType, PruneCurve>>; // last run of each kind
+	pruneCurves: Partial<Record<RegularizationType, PruneReading[]>>; // last run of each kind
 	pruneSetup: string; // the settings all the curves share, see setupKey
 
 	setStatus(status: TrainingStatus): void;
@@ -64,11 +63,11 @@ interface TrainingStore {
 	setBestReal(best: number | null): void;
 	setSealedScore(score: number | null): void;
 	setPruneFraction(fraction: number): void;
-	setPruned(reading: PruneReading | null): void;
+	setPruned(reading: PruneReading): void;
 	setPruneError(message: string): void;
 	setPruneCurve(
 		kind: RegularizationType,
-		curve: PruneCurve,
+		curve: PruneReading[],
 		setup: string,
 	): void;
 	beginRun(epochs: number, network: string): number;
@@ -103,7 +102,7 @@ const INITIAL_STATE = {
 	datasetId: DEFAULT_DATASET_ID as DatasetId,
 	trainingConfig: DEFAULT_TRAINING_CONFIG,
 	bestReal: null as number | null,
-	pruneCurves: {} as Partial<Record<RegularizationType, PruneCurve>>,
+	pruneCurves: {} as Partial<Record<RegularizationType, PruneReading[]>>,
 	pruneSetup: "",
 };
 
@@ -201,12 +200,23 @@ export const useTrainingStore = create<TrainingStore>()(
 				set({ sealedScore }, false, "setSealedScore");
 			},
 
+			/** Move the slider. What was read or went wrong at its old place goes. */
 			setPruneFraction(pruneFraction) {
-				set({ pruneFraction }, false, "setPruneFraction");
+				set(
+					{ pruneFraction, pruned: null, pruneError: null },
+					false,
+					"setPruneFraction",
+				);
 			},
 
+			/** Keep a reading, unless the slider has moved on since it was asked for. */
 			setPruned(pruned) {
-				set({ pruned }, false, "setPruned");
+				set(
+					(state) =>
+						pruned.fraction === state.pruneFraction ? { pruned } : {},
+					false,
+					"setPruned",
+				);
 			},
 
 			setPruneError(pruneError) {

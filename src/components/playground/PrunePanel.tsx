@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import { Slider } from "@/components/ui/Slider";
 import { setupKey, setupOf, useResultsFit } from "@/lib/run-setup";
+import { messageOf } from "@/lib/run-training";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
@@ -16,7 +17,7 @@ export function PrunePanel() {
 	const fraction = useTrainingStore((s) => s.pruneFraction);
 	const pruned = useTrainingStore((s) => s.pruned);
 	const pruneError = useTrainingStore((s) => s.pruneError);
-	const allCurves = useTrainingStore((s) => s.pruneCurves);
+	const curves = useTrainingStore((s) => s.pruneCurves);
 	const pruneSetup = useTrainingStore((s) => s.pruneSetup);
 	const trainingConfig = useTrainingStore((s) => s.trainingConfig);
 	const layers = useArchitectureStore((s) => s.layers);
@@ -30,7 +31,7 @@ export function PrunePanel() {
 		trainingConfig,
 		overfittingMode,
 	};
-	const curves = setupKey(setupOf(now)) === pruneSetup ? allCurves : {};
+	const hidden = setupKey(setupOf(now)) !== pruneSetup;
 	const busy = useRef(false);
 
 	const ready = status === "complete" && datasetId === "drawn" && fits;
@@ -44,20 +45,35 @@ export function PrunePanel() {
 		try {
 			while (store().status === "complete") {
 				const { runId, pruneFraction } = store();
-				const { api, failure } = getTrainingWorker();
-				const scores = api.pruneScores([pruneFraction]);
-				const [reading] = (await Promise.race([scores, failure])) ?? [];
-				// A reading of an older run says nothing about this one.
-				if (store().runId !== runId) continue;
-				if (reading) store().setPruned(reading);
-				if (store().pruneFraction === pruneFraction) return;
+				// False once the slider moved or another run began: then ask again.
+				const wanted = () =>
+					store().runId === runId && store().pruneFraction === pruneFraction;
+				try {
+					const { api, failure } = getTrainingWorker();
+					const scores = api.pruneScores([pruneFraction]);
+					const [reading] = (await Promise.race([scores, failure])) ?? [];
+					if (!wanted()) continue;
+					if (reading) store().setPruned(reading);
+					return;
+				} catch (err) {
+					if (!wanted()) continue;
+					store().setPruneError(messageOf(err));
+					return;
+				}
 			}
-		} catch (err) {
-			store().setPruneError(err instanceof Error ? err.message : String(err));
 		} finally {
 			busy.current = false;
 		}
 	}
+
+	let readout = "Train on Drawn here to use the slider.";
+	if (!fits)
+		readout =
+			"You changed the network after the last run. Train to prune this one, or change it back to prune the old one.";
+	else if (ready && pruneError) readout = "Move the slider to try again.";
+	else if (ready && !pruned) readout = "Scoring the network…";
+	else if (ready && pruned)
+		readout = `Kept ${pruned.kept.toLocaleString("en-US")} of ${pruned.total.toLocaleString("en-US")} connections. Real score ${pruned.score.toFixed(1)}%.`;
 
 	return (
 		<div className="p-3 flex flex-col gap-3 overflow-y-auto h-full">
@@ -84,18 +100,14 @@ export function PrunePanel() {
 				aria-live="polite"
 				data-testid="prune-readout"
 			>
-				{ready && pruned
-					? `Kept ${pruned.kept.toLocaleString("en-US")} of ${pruned.total.toLocaleString("en-US")} connections. Real score ${pruned.score.toFixed(1)}%.`
-					: ready && !pruneError
-						? "Scoring the network…"
-						: "Train on Drawn here to use the slider."}
+				{readout}
 			</p>
 			{pruneError && (
 				<p role="alert" className="text-xs text-red-400">
 					Training finished, but pruning could not be scored: {pruneError}
 				</p>
 			)}
-			<PruneChart curves={curves} fraction={fraction} />
+			<PruneChart curves={curves} hidden={hidden} fraction={fraction} />
 		</div>
 	);
 }
