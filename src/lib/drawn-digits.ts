@@ -10,10 +10,13 @@ export const DIGIT_SIZE = 28;
 export const DIGIT_PIXELS = DIGIT_SIZE * DIGIT_SIZE;
 /**
  * Target length of the longest side, measured with the pen at its usual width.
- * Harder pressure and soft edges reach further, never past INK_REACH pixels.
+ * Pressure adds up to 0.2 pen widths and the soft edge adds 1, so at the widest
+ * pen (3 * 1.6 * 1.15) ink covers under 22.2 pixels. That touches 23 at most.
  */
 export const INK_BOX = 20;
-export const INK_REACH = 22;
+export const INK_REACH = 23;
+/** Digits whose ink is further than this from the middle are moved back. */
+export const CENTER_TOLERANCE = 1.5;
 const CENTER = DIGIT_SIZE / 2;
 
 /** wobble: 0 tidy to 1 loose. slant: shear, positive leans right. thickness: pen width multiplier. */
@@ -22,6 +25,15 @@ export interface DrawParams {
 	slant: number;
 	thickness: number;
 }
+
+/** The pen settings drawDigit accepts, lowest and highest. */
+export const DRAW_LIMITS: Readonly<
+	Record<keyof DrawParams, readonly [number, number]>
+> = {
+	wobble: [0, 1],
+	slant: [-0.5, 0.5],
+	thickness: [0.6, 1.6],
+};
 
 export const DEFAULT_DRAW_PARAMS: DrawParams = {
 	wobble: 0.7,
@@ -208,14 +220,21 @@ function paintSegment(img: Float64Array, a: XY, b: XY, half: number): void {
 
 /**
  * Draw one digit. The same label, seed and params always give the same bytes.
- * Ink is 0 to 255, about 20 pixels on its longest side and never more than 22,
- * centered by mass in 28 by 28.
+ * Ink is 0 to 255, about 20 pixels on its longest side and never more than 23,
+ * with its center of mass within 1.5 pixels of the middle of 28 by 28.
+ * Throws a RangeError for settings outside DRAW_LIMITS.
  */
 export function drawDigit(
 	label: number,
 	seed: number,
 	params: DrawParams = DEFAULT_DRAW_PARAMS,
 ): Uint8Array {
+	for (const key of ["wobble", "slant", "thickness"] as const) {
+		const [low, high] = DRAW_LIMITS[key];
+		if (!(params[key] >= low && params[key] <= high)) {
+			throw new RangeError(`${key} must be from ${low} to ${high}`);
+		}
+	}
 	const rng = makeRng(seed);
 	const variants = SHAPES[label];
 	if (!variants) throw new RangeError(`No shape for digit ${label}`);
@@ -323,6 +342,35 @@ export function drawDigit(
 
 	const out = new Uint8Array(DIGIT_PIXELS);
 	for (let i = 0; i < DIGIT_PIXELS; i++) out[i] = Math.round(img[i] * 255);
+	return recenter(out);
+}
+
+/**
+ * The strokes are centered by length, and a heavy pen or crossing strokes can
+ * pull the ink itself away from there. Move such a digit by whole pixels, which
+ * keeps its shape. The others are returned as they are.
+ */
+function recenter(img: Uint8Array): Uint8Array {
+	let mass = 0;
+	let mx = 0;
+	let my = 0;
+	for (let i = 0; i < DIGIT_PIXELS; i++) {
+		mass += img[i];
+		mx += img[i] * ((i % DIGIT_SIZE) + 0.5);
+		my += img[i] * (Math.floor(i / DIGIT_SIZE) + 0.5);
+	}
+	const move = (at: number) =>
+		Math.abs(at - CENTER) > CENTER_TOLERANCE ? Math.round(CENTER - at) : 0;
+	const dx = move(mx / mass);
+	const dy = move(my / mass);
+	if (dx === 0 && dy === 0) return img;
+	const out = new Uint8Array(DIGIT_PIXELS);
+	for (let i = 0; i < DIGIT_PIXELS; i++) {
+		if (img[i] === 0) continue;
+		out[
+			(Math.floor(i / DIGIT_SIZE) + dy) * DIGIT_SIZE + (i % DIGIT_SIZE) + dx
+		] = img[i];
+	}
 	return out;
 }
 
