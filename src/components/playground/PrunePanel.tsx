@@ -10,29 +10,32 @@ import { PruneChart } from "./PruneChart";
 
 export function PrunePanel() {
 	const datasetId = useTrainingStore((s) => s.datasetId);
+	const runDataset = useTrainingStore((s) => s.runDataset);
 	const status = useTrainingStore((s) => s.status);
 	const fraction = useTrainingStore((s) => s.pruneFraction);
 	const pruned = useTrainingStore((s) => s.pruned);
 	const curves = useTrainingStore((s) => s.pruneCurves);
-	const wanted = useRef(0);
 	const busy = useRef(false);
 
-	const ready = status === "complete" && datasetId === "drawn";
+	const ready =
+		status === "complete" && datasetId === "drawn" && runDataset === "drawn";
 	const running = status === "training" || status === "loading";
 
 	// One check at a time. If the slider moves meanwhile, only the last value runs next.
 	async function cut(next: number) {
-		const store = useTrainingStore.getState();
-		store.setPruneFraction(next);
-		wanted.current = next;
+		const store = useTrainingStore.getState;
+		store().setPruneFraction(next);
 		if (busy.current) return;
 		busy.current = true;
 		try {
-			for (let done = -1; done !== wanted.current; ) {
-				done = wanted.current;
+			while (store().status === "complete") {
+				const { runId, pruneFraction } = store();
 				const [reading] =
-					(await getTrainingWorker().api.pruneScores([done])) ?? [];
-				if (reading) useTrainingStore.getState().setPruned(reading);
+					(await getTrainingWorker().api.pruneScores([pruneFraction])) ?? [];
+				// A reading of an older run says nothing about this one.
+				if (store().runId !== runId) continue;
+				if (reading) store().setPruned(reading);
+				if (store().pruneFraction === pruneFraction) return;
 			}
 		} finally {
 			busy.current = false;

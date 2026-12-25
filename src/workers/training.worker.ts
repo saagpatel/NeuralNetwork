@@ -35,7 +35,7 @@ interface TrainingWorkerAPI {
 	): Promise<void>;
 	pause(): void;
 	resume(): void;
-	stop(): void;
+	reset(): void;
 	getActivations(sampleIndex: number): Promise<LayerActivation[]>;
 	getActivationsBatch(sampleIndices: number[]): Promise<LayerActivation[][]>;
 	getTestSamples(n: number): Promise<{ xs: number[][][]; ys: number[] }>;
@@ -53,7 +53,7 @@ interface FinalMetrics {
 // Mutable training state — held in an object so linter won't convert to const
 const state = {
 	isPaused: false,
-	isStopped: false,
+	run: 0, // goes up with each start and reset; an older run then ends itself
 	testImages: null as Float32Array | null,
 	testLabels: null as Uint8Array | null,
 	inputShape: null as number[] | null,
@@ -65,6 +65,10 @@ const state = {
 
 // One prune evaluation at a time: each waits for the one before it.
 let pruneQueue: Promise<unknown> = Promise.resolve();
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+// Chosen once: choosing again would pull the backend from under a run that is ending.
+let backend: Promise<string> | undefined;
 
 /** Rebuild the trained network from the weights kept after training. */
 function rebuildModel(
@@ -86,6 +90,12 @@ function rebuildModel(
 		}
 	}
 	return model;
+}
+
+/** TF.js does not free an optimizer it was handed, and Adam keeps two copies of the weights. */
+function disposeModel(model: tf.LayersModel | null) {
+	model?.optimizer?.dispose();
+	model?.dispose();
 }
 
 function disposeState() {
@@ -111,12 +121,13 @@ const worker: TrainingWorkerAPI = {
 	) {
 		disposeState();
 		state.isPaused = false;
-		state.isStopped = false;
+		const run = ++state.run;
+		const cancelled = () => state.run !== run;
 		const tensors: tf.Tensor[] = [];
 		let model: tf.LayersModel | null = null;
 
 		try {
-			await initTFBackend();
+			await (backend ??= initTFBackend());
 
 			// Load dataset — report download progress via onLoadProgress
 			const dataset = await loadDataset(
@@ -126,6 +137,7 @@ const worker: TrainingWorkerAPI = {
 				},
 				trainingConfig,
 			);
+			if (cancelled()) return;
 
 			const { testImages, testLabels, meta } = dataset;
 			let { trainImages, trainLabels } = dataset;
@@ -162,7 +174,7 @@ const worker: TrainingWorkerAPI = {
 			tensors.push(ys);
 			ysFlat.dispose();
 
-			// Build temporary test tensors for confusion-matrix evaluation.
+			// Build test tensors for the confusion matrix and the final evaluation.
 			const testCount = testImages.length / pixelsPerImage;
 			const xsTestFlat = tf.tensor2d(testImages, [testCount, pixelsPerImage]);
 			tensors.push(xsTestFlat);
@@ -185,7 +197,7 @@ const worker: TrainingWorkerAPI = {
 			const drawnSet = { images: testImages, labels: testLabels };
 
 			// Hold out the last part for validation, then shuffle the rest each
-			// epoch from the seed so runs can be compared. Dropout stays random.
+			// epoch from the seed so runs can be compared.
 			const fitCount = Math.floor(
 				trainSize * (1 - trainingConfig.validationSplit),
 			);
@@ -195,10 +207,7 @@ const worker: TrainingWorkerAPI = {
 			const ysFit = ys.slice([0], [fitCount]);
 			tensors.push(xsVal, ysVal, xsFit, ysFit);
 
-			const batchesPerEpoch = Math.ceil(
-				(trainSize * (1 - trainingConfig.validationSplit)) /
-					trainingConfig.batchSize,
-			);
+			const batchesPerEpoch = Math.ceil(fitCount / trainingConfig.batchSize);
 
 			const startTime = Date.now();
 			let finalMetrics: FinalMetrics = {
@@ -208,17 +217,8 @@ const worker: TrainingWorkerAPI = {
 				testAccuracy: 0,
 			};
 
-			// Train epoch-by-epoch so we can check pause/stop between epochs
+			// Train epoch by epoch, so each one gets its own shuffle and scores
 			for (let epoch = 0; epoch < trainingConfig.epochs; epoch++) {
-				if (state.isStopped) break;
-
-				// Wait while paused
-				while (state.isPaused) {
-					await new Promise((r) => setTimeout(r, 100));
-					if (state.isStopped) break;
-				}
-				if (state.isStopped) break;
-
 				let batchCount = 0;
 				// The optimizer adds the penalty to the training loss. Track it so the
 				// error can be reported without it.
@@ -234,6 +234,7 @@ const worker: TrainingWorkerAPI = {
 				const xsEpoch = tf.gather(xsFit, orderT);
 				const ysEpoch = tf.gather(ysFit, orderT);
 				orderT.dispose();
+				tensors.push(xsEpoch, ysEpoch); // freed below too, if fit throws
 
 				await model.fit(xsEpoch, ysEpoch, {
 					epochs: 1,
@@ -260,8 +261,11 @@ const worker: TrainingWorkerAPI = {
 									elapsedMs: Date.now() - startTime,
 								});
 							}
+							while (state.isPaused && !cancelled()) await wait(100);
+							if (cancelled()) model!.stopTraining = true;
 						},
 						onEpochEnd: async (_epoch, logs) => {
+							if (cancelled()) return;
 							// Average penalty over the epoch, as the loss is averaged.
 							const penalty = penalties.average();
 							const snapshots = extractWeights(model!);
@@ -332,6 +336,9 @@ const worker: TrainingWorkerAPI = {
 				});
 				xsEpoch.dispose();
 				ysEpoch.dispose();
+				// Listen for Pause and Reset. In a short epoch TF.js never does.
+				await wait(0);
+				if (cancelled()) return;
 			}
 
 			// Preserve plain arrays for post-training inspection; release TF tensors below.
@@ -344,37 +351,10 @@ const worker: TrainingWorkerAPI = {
 			state.scored = scored;
 
 			// Run final evaluation on test set
-			if (!state.isStopped) {
-				const testCount2 = testImages.length / pixelsPerImage;
-				const xsTestFlat = tf.tensor2d(testImages, [
-					testCount2,
-					pixelsPerImage,
-				]);
-				tensors.push(xsTestFlat);
-				const xsTest = xsTestFlat.reshape([testCount2, ...inputShape]);
-				tensors.push(xsTest);
-				xsTestFlat.dispose();
-				const ysTestFlat = tf.tensor1d(
-					Array.from(testLabels).map((v) => v),
-					"int32",
-				);
-				tensors.push(ysTestFlat);
-				const ysTest = tf.oneHot(ysTestFlat, numClasses);
-				tensors.push(ysTest);
-				ysTestFlat.dispose();
-
-				const evalResult = model.evaluate(xsTest, ysTest) as tf.Scalar[];
-				tensors.push(...evalResult);
-				const evalLoss = evalResult[0].dataSync()[0];
-				const evalAcc = evalResult[1].dataSync()[0];
-
-				finalMetrics.testLoss = evalLoss ?? 0;
-				finalMetrics.testAccuracy = evalAcc ?? 0;
-
-				xsTest.dispose();
-				ysTest.dispose();
-				evalResult.forEach((t) => t.dispose());
-			}
+			const evalResult = model.evaluate(xsTestRaw, ysTestCached) as tf.Scalar[];
+			tensors.push(...evalResult);
+			finalMetrics.testLoss = evalResult[0].dataSync()[0] ?? 0;
+			finalMetrics.testAccuracy = evalResult[1].dataSync()[0] ?? 0;
 
 			// Tensor data for post-training inspection is kept as plain arrays.
 			onComplete(finalMetrics);
@@ -383,7 +363,7 @@ const worker: TrainingWorkerAPI = {
 			onError(message);
 		} finally {
 			for (const tensor of tensors) tensor.dispose();
-			model?.dispose();
+			disposeModel(model);
 		}
 	},
 
@@ -395,9 +375,10 @@ const worker: TrainingWorkerAPI = {
 		state.isPaused = false;
 	},
 
-	stop() {
-		state.isStopped = true;
+	reset() {
+		state.run++;
 		state.isPaused = false;
+		disposeState();
 	},
 
 	async getActivations(sampleIndex: number): Promise<LayerActivation[]> {
@@ -419,11 +400,11 @@ const worker: TrainingWorkerAPI = {
 
 		const model = rebuildModel();
 		if (!model) return [];
-		let activationModel: tf.LayersModel | null = null;
 		let samples: tf.Tensor | null = null;
 		let outputList: tf.Tensor[] = [];
 		try {
-			activationModel = buildActivationModel(model);
+			// It shares the layers of `model`, so disposing that one frees both.
+			const activationModel = buildActivationModel(model);
 			const pixelsPerImage = state.inputShape.reduce((a, b) => a * b, 1);
 			const data = new Float32Array(sampleIndices.length * pixelsPerImage);
 			for (const [batchIndex, sampleIndex] of sampleIndices.entries()) {
@@ -460,8 +441,7 @@ const worker: TrainingWorkerAPI = {
 		} finally {
 			samples?.dispose();
 			outputList.forEach((tensor) => tensor.dispose());
-			activationModel?.dispose();
-			model.dispose();
+			disposeModel(model);
 		}
 	},
 
@@ -475,7 +455,7 @@ const worker: TrainingWorkerAPI = {
 				state.inputShape,
 			);
 		} finally {
-			model.dispose();
+			disposeModel(model);
 		}
 	},
 
@@ -497,7 +477,7 @@ const worker: TrainingWorkerAPI = {
 					const score = accuracyPercent(model, real, state.inputShape);
 					results.push({ fraction, score, kept, total });
 				} finally {
-					model.dispose();
+					disposeModel(model);
 				}
 			}
 			return results;

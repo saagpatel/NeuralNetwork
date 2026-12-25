@@ -4,7 +4,7 @@ import { saveBestReal } from "@/lib/best-real";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
-import type { RegularizationType, TrainingUpdate } from "@/types";
+import type { PruneReading, TrainingConfig, TrainingUpdate } from "@/types";
 import { getTrainingWorker } from "@/workers/training.api";
 
 /** How much of the network is cut at each point of the prune chart. */
@@ -19,7 +19,8 @@ interface FinalMetrics {
 
 function onUpdate(update: TrainingUpdate) {
 	const store = useTrainingStore.getState();
-	store.setStatus("training");
+	// A batch that ends after Pause was pressed must not undo it.
+	if (store.status === "loading") store.setStatus("training");
 	store.setProgress(update.epoch, update.batch, update.totalBatches);
 	if (update.weightSnapshots.length > 0) {
 		store.setWeights(update.weightSnapshots);
@@ -57,26 +58,30 @@ function onComplete(metrics: FinalMetrics) {
 	});
 }
 
-/** Train with the current settings. Resolves when the run ends. */
-export async function startTraining(): Promise<void> {
+/**
+ * Train with the current settings. Resolves when the run ends: true if it ran to
+ * the end, false if it failed, or was reset or replaced by a newer run.
+ */
+export async function startTraining(): Promise<boolean> {
 	const { layers, inputShape } = useArchitectureStore.getState();
 	if (
 		validateArchitecture(layers, inputShape).some((e) => e.severity === "error")
 	)
-		return;
+		return false;
 
 	const store = useTrainingStore.getState();
 	const { snapshotEveryNBatches, overfittingMode } = useUIStore.getState();
 	const config = overfittingMode
 		? { ...store.trainingConfig, maxTrainSamples: 500, epochs: 50 }
 		: store.trainingConfig;
-	store.setStatus("loading");
-	// The old scores and cuts belong to the network this run replaces.
-	store.setScores(null, null);
-	store.setSealedScore(null);
-	store.setPruneFraction(0);
-	store.setPruned(null);
-	store.setTotalEpochs(config.epochs);
+	// This takes down the old results: they belong to the network it replaces.
+	const runId = store.beginRun(config.epochs);
+	const current = () => useTrainingStore.getState().runId === runId;
+	// A run that was reset or replaced can still send news. Drop it.
+	const whileCurrent = <T>(handle: (value: T) => void) =>
+		Comlink.proxy(async (value: T) => {
+			if (current()) handle(value);
+		});
 
 	try {
 		await getTrainingWorker().api.start(
@@ -84,30 +89,51 @@ export async function startTraining(): Promise<void> {
 			config,
 			store.datasetId,
 			snapshotEveryNBatches,
-			Comlink.proxy(async (u: TrainingUpdate) => onUpdate(u)),
-			Comlink.proxy(async (m: FinalMetrics) => onComplete(m)),
-			Comlink.proxy(async (msg: string) =>
-				useTrainingStore.getState().setError(msg),
-			),
-			Comlink.proxy(async (p: number) =>
+			whileCurrent(onUpdate),
+			whileCurrent(onComplete),
+			whileCurrent((msg: string) => useTrainingStore.getState().setError(msg)),
+			whileCurrent((p: number) =>
 				useTrainingStore.getState().setDatasetLoadProgress(p),
 			),
 		);
-		if (useTrainingStore.getState().status === "complete")
-			await recordPruneCurve(config.regularization, config.regularizationRate);
+		const finished = () =>
+			current() && useTrainingStore.getState().status === "complete";
+		if (!finished()) return false;
+		const points = await getTrainingWorker().api.pruneScores(PRUNE_FRACTIONS);
+		if (!finished()) return false;
+		if (points) keepPruneCurve(config, points);
+		return true;
 	} catch (err) {
-		useTrainingStore
-			.getState()
-			.setError(err instanceof Error ? err.message : String(err));
+		if (current())
+			useTrainingStore
+				.getState()
+				.setError(err instanceof Error ? err.message : String(err));
+		return false;
 	}
 }
 
-/** Score the finished network at each pruning level and keep the curve. */
-async function recordPruneCurve(kind: RegularizationType, rate: number) {
-	const points = await getTrainingWorker().api.pruneScores(PRUNE_FRACTIONS);
-	if (!points) return;
+/** Pause or resume. Status first: if the run ends meanwhile, "complete" has the last word. */
+export async function togglePause(): Promise<void> {
 	const store = useTrainingStore.getState();
-	store.setPruneCurve(kind, { rate, points });
+	const pausing = store.status === "training";
+	store.setStatus(pausing ? "paused" : "training");
+	const { api } = getTrainingWorker();
+	await (pausing ? api.pause() : api.resume());
+}
+
+/** Cancel the run and clear its results. The loaded worker stays: offline, a new one might not load. */
+export async function resetTraining(): Promise<void> {
+	useTrainingStore.getState().reset();
+	await getTrainingWorker().api.reset();
+}
+
+/** Keep how the finished network scored at each pruning level. */
+function keepPruneCurve(config: TrainingConfig, points: PruneReading[]) {
+	const store = useTrainingStore.getState();
+	store.setPruneCurve(config.regularization, {
+		rate: config.regularizationRate,
+		points,
+	});
 	store.setPruned(points[0]); // nothing cut yet: the slider starts at 0
 }
 
@@ -115,10 +141,8 @@ async function recordPruneCurve(kind: RegularizationType, rate: number) {
 export async function compareRegularizers(): Promise<void> {
 	const first = useTrainingStore.getState().trainingConfig.regularization;
 	for (const kind of ["none", "l1", "l2"] as const) {
-		useTrainingStore.getState().reset();
 		useTrainingStore.getState().updateTrainingConfig({ regularization: kind });
-		await startTraining();
-		if (useTrainingStore.getState().status !== "complete") break;
+		if (!(await startTraining())) break;
 	}
 	useTrainingStore.getState().updateTrainingConfig({ regularization: first });
 }

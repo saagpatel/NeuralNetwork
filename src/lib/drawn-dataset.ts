@@ -2,8 +2,8 @@ import { DATASETS } from "@/constants/datasets";
 import type { TrainingConfig } from "@/types";
 import {
 	DEFAULT_DRAW_PARAMS,
+	DIGIT_PIXELS,
 	generateDrawnSet,
-	mixSeed,
 	type DrawParams,
 } from "./drawn-digits";
 
@@ -24,20 +24,24 @@ export function inkToFloats(ink: Uint8Array): Float32Array {
 }
 
 /**
- * The "Drawn here" set: fresh drawn digits for training and a separate drawn
- * set for the drawn score. No real digit is ever used here.
+ * The "Drawn here" set: 6,000 drawn digits for training, then the next 1,000 of
+ * the same series to test on. No real digit is ever used here.
+ *
+ * Digit i is drawn from mixSeed(seed, i), which is one to one in i, so no test
+ * digit has the same seed as a training digit, whatever the run seed is.
  */
 export function buildDrawnDataset(config?: TrainingConfig) {
 	const meta = DATASETS.drawn;
 	const seed = config?.seed ?? 1;
-	const params = drawParamsOf(config);
-	const train = generateDrawnSet(meta.trainSize, seed, params);
-	const test = generateDrawnSet(meta.testSize, mixSeed(seed, 0xd0d0), params);
+	const count = meta.trainSize + meta.testSize;
+	const all = generateDrawnSet(count, seed, drawParamsOf(config));
+	const images = inkToFloats(all.images);
+	const split = meta.trainSize * DIGIT_PIXELS;
 	return {
-		trainImages: inkToFloats(train.images),
-		trainLabels: train.labels,
-		testImages: inkToFloats(test.images),
-		testLabels: test.labels,
+		trainImages: images.slice(0, split),
+		trainLabels: all.labels.slice(0, meta.trainSize),
+		testImages: images.slice(split),
+		testLabels: all.labels.slice(meta.trainSize),
 		meta,
 	};
 }
