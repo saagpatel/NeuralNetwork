@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("pruning at 0 changes nothing, and cutting 99 percent keeps 1,017 connections", async ({
+test("pruning at 0 changes nothing, and one chart compares plain, L1 and L2", async ({
 	page,
 }) => {
 	await page.goto("/");
@@ -22,4 +22,11 @@ test("pruning at 0 changes nothing, and cutting 99 percent keeps 1,017 connectio
 
 	await page.getByRole("slider", { name: "Connections removed" }).fill("0.99");
 	await expect(readout).toContainText("Kept 1,017 of 101,632");
+
+	await page.getByRole("button", { name: "Train plain, L1 and L2" }).click();
+	await expect(page.getByText("(not run)")).toHaveCount(0, {
+		timeout: 540_000,
+	});
+	const table = await page.locator("p.sr-only").innerText();
+	for (const label of ["Plain", "L1", "L2"]) expect(table).toContain(label);
 });

@@ -25,6 +25,7 @@ interface TrainingStore {
 	status: TrainingStatus;
 	runId: number; // goes up with each start and reset, so late news of an old run is dropped
 	runNetwork: string | null; // the network the results belong to, see networkKey
+	comparing: RegularizationType | null; // the kind a comparison is training now
 	currentEpoch: number;
 	currentBatch: number;
 	totalBatches: number;
@@ -70,7 +71,13 @@ interface TrainingStore {
 		curve: PruneReading[],
 		setup: string,
 	): void;
-	beginRun(epochs: number, network: string): number;
+	clearPruneCurves(): void;
+	endComparison(): void;
+	beginRun(
+		epochs: number,
+		network: string,
+		comparing: RegularizationType | null,
+	): number;
 	reset(): void;
 }
 
@@ -98,6 +105,7 @@ const INITIAL_STATE = {
 	status: "idle" as TrainingStatus,
 	runId: 0,
 	runNetwork: null as string | null,
+	comparing: null as RegularizationType | null,
 	totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
 	datasetId: DEFAULT_DATASET_ID as DatasetId,
 	trainingConfig: DEFAULT_TRAINING_CONFIG,
@@ -106,8 +114,9 @@ const INITIAL_STATE = {
 	pruneSetup: "",
 };
 
-/** From the start of a run to its end, pauses included, the settings are locked. */
+/** From the start of a run or a comparison to its end, pauses included, the settings are locked. */
 export const settingsLocked = (state: TrainingStore) =>
+	state.comparing !== null ||
 	["loading", "training", "paused"].includes(state.status);
 
 export const useTrainingStore = create<TrainingStore>()(
@@ -238,8 +247,16 @@ export const useTrainingStore = create<TrainingStore>()(
 				);
 			},
 
+			clearPruneCurves() {
+				set({ pruneCurves: {} }, false, "clearPruneCurves");
+			},
+
+			endComparison() {
+				set({ comparing: null }, false, "endComparison");
+			},
+
 			/** Start a run and return its id. */
-			beginRun(totalEpochs, runNetwork) {
+			beginRun(totalEpochs, runNetwork, comparing) {
 				const { runId } = get();
 				set(
 					{
@@ -247,6 +264,7 @@ export const useTrainingStore = create<TrainingStore>()(
 						status: "loading",
 						runId: runId + 1,
 						runNetwork,
+						comparing,
 						totalEpochs,
 					},
 					false,
@@ -262,6 +280,7 @@ export const useTrainingStore = create<TrainingStore>()(
 						status: "idle",
 						runId: state.runId + 1,
 						runNetwork: null,
+						comparing: null,
 						pruneCurves: {},
 						totalEpochs: DEFAULT_TRAINING_CONFIG.epochs,
 					}),

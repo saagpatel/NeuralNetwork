@@ -440,7 +440,7 @@ const worker: TrainingWorkerAPI = {
 			const outputData = outputList.map(
 				(tensor) => tensor.dataSync() as Float32Array,
 			);
-			return sampleIndices.map((_, sampleIndex) =>
+			const layers = sampleIndices.map((_, sampleIndex) =>
 				outputList.map((tensor, layerIndex) => {
 					const layer = model.layers[layerIndex];
 					const sampleSize = tensor.size / sampleIndices.length;
@@ -455,7 +455,10 @@ const worker: TrainingWorkerAPI = {
 					};
 				}),
 			);
+			await checkGraphics();
+			return layers;
 		} catch (error) {
+			await checkGraphics(); // that is a failure, not a model without activations
 			console.warn("Activations unavailable for this model", error);
 			return [];
 		} finally {

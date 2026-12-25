@@ -67,13 +67,13 @@ export const messageOf = (err: unknown) =>
 	err instanceof Error ? err.message : String(err);
 
 /** Train with the current settings. */
-export const startTraining = () => train(currentSetup());
+export const startTraining = () => train(currentSetup(), false);
 
 /**
  * Resolves when the run ends: true if it ran to the end and was scored, false if
  * something failed, or if it was reset or replaced by a newer run.
  */
-async function train(setup: RunSetup): Promise<boolean> {
+async function train(setup: RunSetup, comparing: boolean): Promise<boolean> {
 	const { layers, inputShape, datasetId, config } = setup;
 	if (
 		validateArchitecture(layers, inputShape).some((e) => e.severity === "error")
@@ -82,7 +82,12 @@ async function train(setup: RunSetup): Promise<boolean> {
 
 	// This takes down the old results: they belong to the network it replaces.
 	const store = useTrainingStore.getState();
-	const runId = store.beginRun(config.epochs, networkKey(setup));
+	const kind = config.regularization;
+	const runId = store.beginRun(
+		config.epochs,
+		networkKey(setup),
+		comparing ? kind : null,
+	);
 	const current = () => useTrainingStore.getState().runId === runId;
 	// A run that was reset or replaced can still send news. Drop it.
 	const whileCurrent = <T>(handle: (value: T) => void) =>
@@ -145,4 +150,22 @@ export async function togglePause(): Promise<void> {
 export async function resetTraining(): Promise<void> {
 	useTrainingStore.getState().reset();
 	await getTrainingWorker().api.reset();
+}
+
+/** Goes up with each comparison, so an older one that is ending leaves the new one alone. */
+let comparison = 0;
+
+/**
+ * Train once each with no penalty, L1 and L2, so the prune chart has all three
+ * lines. All three use the settings of this moment. The menu keeps its choice.
+ */
+export async function compareRegularizers(): Promise<void> {
+	const setup = currentSetup();
+	const mine = ++comparison;
+	useTrainingStore.getState().clearPruneCurves();
+	for (const regularization of ["none", "l1", "l2"] as const) {
+		const config = { ...setup.config, regularization };
+		if (!(await train({ ...setup, config }, true))) break;
+	}
+	if (mine === comparison) useTrainingStore.getState().endComparison();
 }

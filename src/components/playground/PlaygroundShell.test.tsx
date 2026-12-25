@@ -161,7 +161,8 @@ it("draws a changed network without the weights of the old one", async () => {
 	const { layers, inputShape } = useArchitectureStore.getState();
 	const datasetId = "drawn";
 	act(() => {
-		training().beginRun(1, networkKey({ layers, inputShape, datasetId }));
+		const network = networkKey({ layers, inputShape, datasetId });
+		training().beginRun(1, network, null);
 		training().setWeights([{ ...layer, weights, biases }]);
 	});
 	expect(await drawn()).not.toEqual(plain);

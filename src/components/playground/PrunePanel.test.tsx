@@ -9,11 +9,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useArchitectureStore } from "@/stores/architecture-store";
 import { useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
+import { DatasetSelector } from "./DatasetSelector";
+import { HyperparamPanel } from "./HyperparamPanel";
+import { NetworkArchitect } from "./NetworkArchitect";
 import { PrunePanel } from "./PrunePanel";
 import { TrainingControls } from "./TrainingControls";
 
 const api = vi.hoisted(() => ({
 	start: vi.fn(),
+	pause: vi.fn(async () => undefined),
 	reset: vi.fn(async () => undefined),
 	pruneScores: vi.fn(),
 }));
@@ -29,6 +33,8 @@ const STORES = [
 	useUIStore,
 ] as unknown as (typeof useUIStore)[];
 const store = () => useTrainingStore.getState();
+const COMPARE = "Train plain, L1 and L2";
+const kinds = () => api.start.mock.calls.map((call) => call[1].regularization);
 const button = (name: string) =>
 	screen.getByRole<HTMLButtonElement>("button", { name });
 const press = (name: string) => act(async () => fireEvent.click(button(name)));
@@ -64,12 +70,118 @@ beforeEach(() => {
 	for (const each of STORES) each.setState(each.getInitialState());
 	render(
 		<>
+			<div data-testid="settings">
+				<DatasetSelector />
+				<NetworkArchitect />
+				<HyperparamPanel />
+			</div>
 			<TrainingControls />
 			<PrunePanel />
 		</>,
 	);
 });
 afterEach(cleanup);
+
+describe("the three-way comparison", () => {
+	it("trains all three with one set of settings, and leaves the menu alone", async () => {
+		act(() => store().updateTrainingConfig({ regularization: "l2" }));
+		await press(COMPARE);
+		// A guided tour can change these under a run, whatever the panels do.
+		act(() => {
+			useArchitectureStore.getState().applyPreset("deep-dense");
+			useUIStore.getState().toggleOverfittingMode();
+			store().updateTrainingConfig({ epochs: 9 });
+		});
+		for (const n of [0, 1, 2]) {
+			await endRun(n);
+			await score(n);
+		}
+		expect(kinds()).toEqual(["none", "l1", "l2"]);
+		const [first, ...others] = api.start.mock.calls.map(
+			([net, config, dataset]) => [
+				net,
+				{ ...config, regularization: "" },
+				dataset,
+			],
+		);
+		expect(first[1].epochs).toBe(5);
+		for (const other of others) expect(other).toEqual(first);
+		expect(store().trainingConfig.regularization).toBe("l2");
+		act(() => store().updateTrainingConfig({ epochs: 5 }));
+		act(() => {
+			useArchitectureStore.getState().applyPreset("simple-dense");
+			useUIStore.getState().toggleOverfittingMode();
+		});
+		expect(lines()).toBe(3);
+		expect(screen.queryByText(/to add its line/)).toBeNull();
+		expect(store().comparing).toBeNull();
+	});
+
+	it("locks every setting until it ends, paused and between runs too", async () => {
+		const controls = () => [
+			...screen
+				.getByTestId("settings")
+				.querySelectorAll<HTMLInputElement>("button, input, select"),
+			button("Overfit demo"),
+		];
+		const open = () => controls().filter((c) => !c.disabled);
+		await press(COMPARE);
+		expect(open()).toEqual([]);
+		act(() => store().setStatus("training"));
+		await press("Pause");
+		expect(store().status).toBe("paused");
+		expect(open()).toEqual([]);
+		await endRun(0); // now it is complete, and being scored
+		expect(store().status).toBe("complete");
+		expect(open()).toEqual([]);
+		for (const n of [0, 1, 2]) {
+			if (n > 0) await endRun(n);
+			await score(n);
+		}
+		expect(open().length).toBeGreaterThan(10);
+	});
+
+	it("stops at Reset, and at a Train pressed while a run is scored", async () => {
+		await press(COMPARE);
+		await press("Reset");
+		await endRun(0);
+		expect(kinds()).toEqual(["none"]);
+		expect(store()).toMatchObject({ status: "idle", comparing: null });
+
+		act(() => store().updateTrainingConfig({ regularization: "l1" }));
+		await press(COMPARE);
+		await endRun(1);
+		await press("Train");
+		await score(0);
+		expect(kinds()).toEqual(["none", "none", "l1"]);
+		expect(store()).toMatchObject({ status: "loading", comparing: null });
+		expect(store().pruneCurves).toEqual({});
+	});
+
+	it("leaves a newer comparison alone when an older one ends", async () => {
+		await press(COMPARE);
+		await press("Reset");
+		await press(COMPARE);
+		await endRun(0);
+		expect(store()).toMatchObject({ status: "loading", comparing: "none" });
+	});
+
+	it("clears older lines, and cannot start during a run or on a broken network", async () => {
+		await press("Train");
+		expect(button(COMPARE).disabled).toBe(true);
+		await endRun(0);
+		await score(0);
+		expect(lines()).toBe(1);
+
+		const { layers } = useArchitectureStore.getState();
+		act(() => useArchitectureStore.getState().setLayers([layers[1]]));
+		expect(button(COMPARE).disabled).toBe(true);
+		act(() => useArchitectureStore.getState().setLayers(layers));
+		expect(lines()).toBe(1);
+		await press(COMPARE);
+		expect(store().pruneCurves).toEqual({});
+	});
+});
 
 describe("prune curves", () => {
 	/** Train once with the current settings and draw its curve. */
@@ -81,7 +193,10 @@ describe("prune curves", () => {
 	}
 
 	it("share a chart only when nothing but the kind differs", async () => {
+		const hint = () => screen.queryByText(/to add its line/);
+		expect(hint()).toBeNull();
 		await curve();
+		expect(hint()).not.toBeNull();
 		act(() => store().updateTrainingConfig({ regularization: "l1" }));
 		expect(lines()).toBe(1);
 		await curve();
@@ -168,6 +283,8 @@ describe("the prune slider", () => {
 		await score(2, 40);
 		expect(readout()).toContain("Real score 40.0%");
 		expect(asked()).toHaveLength(2);
+		await press("Train");
+		expect(slider().value).toBe("0");
 	});
 
 	it("starts at 0 in a new run, which drops readings and errors of the old", async () => {
@@ -199,6 +316,25 @@ describe("the prune slider", () => {
 		expect(screen.queryByRole("alert")).toBeNull();
 		await score(2, 60);
 		expect(readout()).toContain("Real score 60.0%");
+	});
+
+	it("keeps its own place and reading while the chart is still being scored", async () => {
+		await press("Train");
+		await endRun(1);
+		await move(0.5);
+		await score(1); // the chart's points, the first of them for 0
+		expect(store().pruned).toBeNull();
+		await score(2, 50);
+		expect(readout()).toContain("Real score 50.0%");
+
+		// A chart that fails later leaves the good reading where it is.
+		await press("Train");
+		await endRun(2);
+		await move(0.5);
+		await score(4, 51);
+		await act(async () => scorings[3].fail());
+		expect(screen.getByRole("alert").textContent).toContain("no memory");
+		expect(readout()).toContain("Real score 51.0%");
 	});
 
 	it("says so when a fresh worker does not know the network", async () => {

@@ -1,11 +1,13 @@
 "use client";
 
 import { useRef } from "react";
+import { Button } from "@/components/ui/Button";
 import { Slider } from "@/components/ui/Slider";
 import { setupKey, setupOf, useResultsFit } from "@/lib/run-setup";
-import { messageOf } from "@/lib/run-training";
+import { validateArchitecture } from "@/lib/architecture-validator";
+import { compareRegularizers, messageOf } from "@/lib/run-training";
 import { useArchitectureStore } from "@/stores/architecture-store";
-import { useTrainingStore } from "@/stores/training-store";
+import { settingsLocked, useTrainingStore } from "@/stores/training-store";
 import { useUIStore } from "@/stores/ui-store";
 import { getTrainingWorker } from "@/workers/training.api";
 import { PruneChart } from "./PruneChart";
@@ -19,6 +21,8 @@ export function PrunePanel() {
 	const fraction = useTrainingStore((s) => s.pruneFraction);
 	const pruned = useTrainingStore((s) => s.pruned);
 	const pruneError = useTrainingStore((s) => s.pruneError);
+	const comparing = useTrainingStore((s) => s.comparing);
+	const locked = useTrainingStore(settingsLocked);
 	const curves = useTrainingStore((s) => s.pruneCurves);
 	const pruneSetup = useTrainingStore((s) => s.pruneSetup);
 	const trainingConfig = useTrainingStore((s) => s.trainingConfig);
@@ -34,6 +38,9 @@ export function PrunePanel() {
 		overfittingMode,
 	};
 	const hidden = setupKey(setupOf(now)) !== pruneSetup;
+	const broken = validateArchitecture(layers, inputShape).some(
+		(e) => e.severity === "error",
+	);
 	const busy = useRef(false);
 
 	const ready = status === "complete" && datasetId === "drawn" && fits;
@@ -113,6 +120,20 @@ export function PrunePanel() {
 				</p>
 			)}
 			<PruneChart curves={curves} hidden={hidden} fraction={fraction} />
+			<Button
+				variant="secondary"
+				size="sm"
+				disabled={locked || broken || datasetId !== "drawn"}
+				onClick={compareRegularizers}
+			>
+				{comparing === null
+					? "Train plain, L1 and L2"
+					: `Training ${{ none: "plain", l1: "L1", l2: "L2" }[comparing]}…`}
+			</Button>
+			<p className="text-[10px] text-slate-400">
+				Trains three networks, one after another, with your settings. L1 and L2
+				use the rate under Hyperparameters.
+			</p>
 		</div>
 	);
 }
