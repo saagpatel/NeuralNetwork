@@ -79,7 +79,8 @@ describe("training worker", { timeout: 30_000 }, () => {
 		await alone.done;
 		expect(await worker.scoreSealed()).toBeGreaterThan(10);
 
-		const old = run({ epochs: 200, seed: 7 });
+		// Epochs this short end before TF.js would let a message in.
+		const old = run({ epochs: 200, seed: 7, maxTrainSamples: 20 });
 		await vi.waitFor(
 			() => expect(old.updates.length).toBeGreaterThan(1),
 			15_000,
@@ -94,7 +95,7 @@ describe("training worker", { timeout: 30_000 }, () => {
 	});
 
 	it("pause holds within an epoch, and reset ends a paused run", async () => {
-		const paused = run({ epochs: 200 });
+		const paused = run({ maxTrainSamples: 6000, batchSize: 16 }); // 300 batches
 		await vi.waitFor(
 			() => expect(paused.updates.length).toBeGreaterThan(1),
 			15_000,
@@ -112,6 +113,7 @@ describe("training worker", { timeout: 30_000 }, () => {
 		await worker.pause();
 		await worker.reset();
 		await paused.done;
+		expect(paused.updates.length).toBeLessThan(300);
 		expect(paused.onComplete).not.toHaveBeenCalled();
 	});
 

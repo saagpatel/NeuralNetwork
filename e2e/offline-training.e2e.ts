@@ -33,6 +33,7 @@ test("trains, resets and trains again with the network gone and nothing cached",
 	const real = number(await page.getByTestId("real-score").textContent());
 	expect(drawn).toBeGreaterThan(90);
 	expect(real).toBeGreaterThan(50);
+	await expect(page.locator("aside g.main path").first()).toBeVisible();
 	await press("Final score");
 	const sealed = page.getByTestId("sealed-score");
 	await expect(sealed).toContainText(/\d+\.\d%/);
